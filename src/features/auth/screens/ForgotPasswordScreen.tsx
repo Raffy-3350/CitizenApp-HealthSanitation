@@ -33,7 +33,7 @@ export function ForgotPasswordScreen() {
 
   // OTP State
   const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
-  const inputRefs = useRef<Array<TextInput | null>>([]);
+  const inputRefs = useRef<Array<React.ComponentRef<typeof TextInput> | null>>([]);
   const [isOtpVerified, setIsOtpVerified] = useState(false);
   const [resetToken, setResetToken] = useState<string>('');
   const [timerSeconds, setTimerSeconds] = useState(600); // 10 minutes = 600 seconds

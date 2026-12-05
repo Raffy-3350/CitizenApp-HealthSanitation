@@ -1,4 +1,5 @@
 import { ThemedPicker } from '@/src/components/common/ThemedPicker';
+import { addHealthRecord } from '@/src/services/health-records-store';
 import { useTheme } from '@/src/context/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
@@ -86,15 +87,28 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
   };
 
   const handleSubmit = () => {
-    console.log('Wastewater service request:', {
-      serviceType,
-      locationAddress,
-      tankSize,
-      maintenanceDate: maintenanceDate?.toISOString() || null,
-      scheduleDate: scheduleDate?.toISOString() || null,
-      scheduleTime: scheduleTime?.toISOString() || null,
-      estimatedCost: '₱1,200.00',
+    addHealthRecord({
+      category: 'WASTEWATER SERVICE',
+      title: serviceType || 'Wastewater Service Request',
+      description: `Tank size: ${tankSize || 'Standard'} — scheduled wastewater assistance`,
+      address: locationAddress.trim() || 'Caloocan City',
+      fee: '₱1,200.00',
+      certificateSubject: serviceType || 'Wastewater Service',
+      certificateType: 'Caloocan City Sanitation Services',
+      certificateDate: (scheduleDate || new Date()).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
     });
+
+    if (__DEV__) {
+      console.log('Wastewater service request submitted:', {
+        serviceType,
+        tankSize,
+        estimatedCost: '₱1,200.00',
+      });
+    }
     onClose?.();
   };
 

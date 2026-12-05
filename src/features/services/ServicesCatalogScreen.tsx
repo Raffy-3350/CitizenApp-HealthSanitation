@@ -1,9 +1,6 @@
 import { useTheme } from "@/src/context/ThemeContext";
-import {
-    ApplySanitationPermitModal,
-    BookAppointmentModal,
-} from "@/src/features/dashboard/HomeScreen";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
     ScrollView,
@@ -12,9 +9,14 @@ import {
     TouchableOpacity,
     View,
 } from "react-native";
-import { ReportHealthIssueScreen } from "./ReportHealthIssueScreen";
-import { RequestWastewaterServiceScreen } from "./RequestWastewaterServiceScreen";
 import { styles } from "./styles/ServicesCatalogScreen.styles";
+
+const SERVICE_ROUTES: Record<string, string> = {
+  APPOINTMENT: "/health/appointments",
+  "PERMIT APPLICATION": "/health/permits",
+  "SANITATION SERVICE": "/health/wastewater",
+  "CITIZEN REPORT": "/health/reports",
+};
 
 interface Service {
   title: string;
@@ -61,10 +63,10 @@ const SERVICES: Service[] = [
 ];
 
 export function ServicesCatalogScreen() {
+  const router = useRouter();
   const { isDarkMode } = useTheme();
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState("All");
-  const [activeService, setActiveService] = useState<Service["category"] | null>(null);
 
   const filterOptions = useMemo(
     () => ["All", ...new Set(SERVICES.map((service) => service.category))],
@@ -184,7 +186,10 @@ export function ServicesCatalogScreen() {
                 <TouchableOpacity
                   accessibilityLabel={service.actionText}
                   activeOpacity={0.8}
-                  onPress={() => setActiveService(service.category)}
+                  onPress={() => {
+                    const targetRoute = SERVICE_ROUTES[service.category] || "/health";
+                    router.push(targetRoute as any);
+                  }}
                   style={[
                     styles.serviceArrowButton,
                     { backgroundColor: service.color },
@@ -197,23 +202,6 @@ export function ServicesCatalogScreen() {
           ))
         )}
       </ScrollView>
-
-      <BookAppointmentModal
-        visible={activeService === "APPOINTMENT"}
-        onClose={() => setActiveService(null)}
-      />
-      <ApplySanitationPermitModal
-        visible={activeService === "PERMIT APPLICATION"}
-        onClose={() => setActiveService(null)}
-      />
-      <RequestWastewaterServiceScreen
-        visible={activeService === "SANITATION SERVICE"}
-        onClose={() => setActiveService(null)}
-      />
-      <ReportHealthIssueScreen
-        visible={activeService === "CITIZEN REPORT"}
-        onClose={() => setActiveService(null)}
-      />
     </View>
   );
 }

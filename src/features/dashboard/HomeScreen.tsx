@@ -1,40 +1,32 @@
-import { ThemedPicker } from "@/src/components/common/ThemedPicker";
-import { Badge } from "@/src/components/ui/Badge";
 import { IconSymbol } from "@/src/components/ui/icon-symbol";
+import { Badge } from "@/src/components/ui/Badge";
 import { useTheme } from "@/src/context/ThemeContext";
-import { ImmunizationRecordsScreen } from "@/src/features/health";
-import { ReportHealthIssueScreen } from "@/src/features/services/ReportHealthIssueScreen";
-import { RequestWastewaterServiceScreen } from "@/src/features/services/RequestWastewaterServiceScreen";
-import { TrackRequestsScreen } from "@/src/features/services/TrackRequestsScreen";
+import { getStatusColor } from "@/src/utils";
 import { AuthService } from "@/src/services/auth-service";
+import { checkAndNotifyStatusTransitions } from "@/src/services/status-notification-service";
 import {
-  CitizenProfileData,
-  ProfileService,
+    CitizenProfileData,
+    ProfileService,
 } from "@/src/services/profile-service";
-import { Ionicons } from "@expo/vector-icons";
-import DateTimePicker, {
-  DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
-import { BlurView } from "expo-blur";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { CivicApiService, SummaryCounts, TrackedItem } from "@/src/services/api";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
-  Alert,
-  ImageBackground,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ImageBackground,
+    Modal,
+    RefreshControl,
+    ScrollView,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
-import * as DocumentPicker from "expo-document-picker";
-import { requestFileAccessPermission, validateFileSecurity } from "@/src/utils/file-security";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { styles } from "./styles/HomeScreen.styles";
+import { UnderDevelopmentModal } from "@/src/components/common/UnderDevelopmentModal";
+import { AuthGateModal } from "@/src/components/common/AuthGateModal";
+import { OfflineNotice } from "@/src/components/common/OfflineNotice";
+import { CACHE_KEYS, getCachedData, setCachedData } from "@/src/utils/offlineCache";
 
 import { HomeScreenSkeleton } from "./HomeScreenSkeleton";
 
@@ -65,10 +57,10 @@ const INITIAL_ANNOUNCEMENTS: AnnouncementItem[] = [
     title: "Typhoon Weather Advisory #2 - DRRM Command Center",
     date: "July 27, 2026 - 10 mins ago",
     summary:
-      "Caloocan DRRM Command Center issued heavy rainfall alert for Barangay Central. Emergency response teams deployed.",
+      "Civentral DRRM Command Center issued heavy rainfall alert for Barangay Central. Emergency response teams deployed.",
     fullBody:
-      "The Caloocan Disaster Risk Reduction and Management (DRRM) Office has raised Alert Level 2 due to heavy monsoon rains. Emergency evacuation shelters at Barangay Covered Courts are open. For emergency rescue, tap the SOS button or call hotline (02) 8888-CALOOCAN.",
-    department: "Caloocan DRRM Command Center",
+      `The Civentral Disaster Risk Reduction and Management (DRRM) Office has raised Alert Level 2 due to heavy monsoon rains. Emergency evacuation shelters at Barangay Covered Courts are open. For emergency rescue, tap the SOS button or call hotline ${process.env.EXPO_PUBLIC_HOTLINE_NUMBER || "(02) 8000-0000"}.`,
+    department: "Civentral DRRM Command Center",
   },
   {
     id: "ANC-102",
@@ -89,57 +81,19 @@ const INITIAL_ANNOUNCEMENTS: AnnouncementItem[] = [
     title: "Online Business Permit Renewal Fast-Track Portal Open",
     date: "July 25, 2026 - 2 days ago",
     summary:
-      "Caloocan City Treasury launches instant digital clearance processing for Q3 business permit renewals.",
+      `${process.env.EXPO_PUBLIC_CITY_NAME || 'Caloocan City'} Treasury launches instant digital clearance processing for Q3 business permit renewals.`,
     fullBody:
       "Business owners can now apply for, renew, and pay Q3 business permits completely online via Civentral. Approved e-permits with official QR verification will be issued within 24 hours of payment clearance.",
     department: "Business Permits and Licensing Office (BPLO)",
   },
 ];
 
-const RECENT_ACTIVITY: ActivityItem[] = [
-  {
-    id: "APP-2026-001",
-    serviceTitle: "Barangay Clearance and Citizen ID",
-    status: "Under Review",
-    updatedAt: "Today",
-    domainId: "identity",
-  },
-  {
-    id: "APP-2026-042",
-    serviceTitle: "New Business Permit Application",
-    status: "Approved",
-    updatedAt: "Yesterday",
-    domainId: "business",
-  },
-];
-
-const QUICK_ACTIONS = [
-  { title: "Book\nAppointments", icon: "calendar-outline" },
-  { title: "Apply\nPermit", icon: "document-text-outline" },
-  { title: "View\nVaccines", icon: "medical-outline" },
-  { title: "Request\nService", icon: "construct-outline" },
-  { title: "Track\nRequests", icon: "time-outline" },
-  { title: "Report\nIssue", icon: "warning-outline" },
-] as const;
 
 function getGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
-}
-
-function getStatusColor(status: string): { bg: string; text: string } {
-  switch (status) {
-    case "Approved":
-      return { bg: "#DCFCE7", text: "#15803D" };
-    case "Completed":
-      return { bg: "#DBEAFE", text: "#1D4ED8" };
-    case "Processing":
-      return { bg: "#FEF3C7", text: "#B45309" };
-    default:
-      return { bg: "#F1F5F9", text: "#475569" };
-  }
 }
 
 function getActivityIcon(domainId: string): string {
@@ -157,661 +111,10 @@ function getActivityIcon(domainId: string): string {
   }
 }
 
-interface BookAppointmentModalProps {
-  visible: boolean;
-  onClose: () => void;
-}
-
-const HEALTH_CENTERS = [
-  "Downtown Health Clinic",
-  "Westside Medical Center",
-  "Northgate Hospital",
-];
-
-const SERVICE_TYPES = [
-  "General Consultation",
-  "Dental Checkup",
-  "Pediatrics",
-  "Vaccination",
-];
-
-const PREFERRED_DOCTORS = [
-  "Dr. Smith",
-  "Dr. Jones",
-  "Dr. Emily Chen",
-  "No Preference",
-];
-
-interface ApplySanitationPermitModalProps {
-  visible: boolean;
-  onClose: () => void;
-}
-
-const BUSINESS_CATEGORIES = [
-  "Food Establishment",
-  "Retail Store",
-  "Manufacturing",
-  "Service Business",
-];
-
-const PAYMENT_OPTIONS = ["Cash", "G-Cash", "Credit or Debit Card", "Online Banking"];
-
-const SANITATION_REQUIREMENTS = [
-  { title: "Business Registration / DTI", subtitle: "PDF or JPG format" },
-  { title: "Facility Floor Plan", subtitle: "Sanitation layout plan" },
-  { title: "Staff Health Cards", subtitle: "Medical clearance of workers" },
-];
-
-function formatDateInputValue(value: Date | null): string {
-  if (!value) return "";
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${value.getFullYear()}-${month}-${day}`;
-}
-
-function formatTimeInputValue(value: Date | null): string {
-  if (!value) return "";
-  const hours = String(value.getHours()).padStart(2, "0");
-  const minutes = String(value.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
-}
-
-function parseDateInputValue(value: string): Date | null {
-  if (!value) return null;
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-function parseTimeInputValue(value: string): Date | null {
-  if (!value) return null;
-  const [hours, minutes] = value.split(":").map(Number);
-  const result = new Date();
-  result.setHours(hours, minutes, 0, 0);
-  return result;
-}
-
-export function BookAppointmentModal({
-  visible,
-  onClose,
-}: BookAppointmentModalProps) {
-  const { isDarkMode } = useTheme();
-  const [healthCenter, setHealthCenter] = useState("");
-  const [serviceType, setServiceType] = useState("");
-  const [preferredDoctor, setPreferredDoctor] = useState("");
-  const [appointmentDate, setAppointmentDate] = useState<Date | null>(null);
-  const [appointmentTime, setAppointmentTime] = useState<Date | null>(null);
-  const [reason, setReason] = useState("");
-  const [pickerMode, setPickerMode] = useState<"date" | "time" | null>(null);
-  const [appointmentError, setAppointmentError] = useState("");
-
-  const openPicker = (mode: "date" | "time") => {
-    setAppointmentError("");
-    setPickerMode(mode);
-  };
-
-  const handleDateTimeChange = (
-    mode: "date" | "time",
-    event: DateTimePickerEvent,
-    value?: Date,
-  ) => {
-    if (Platform.OS !== "ios" || event.type === "dismissed") {
-      setPickerMode(null);
-    }
-
-    if (event.type !== "set" || !value) return;
-
-    if (mode === "date") {
-      setAppointmentDate(value);
-    } else {
-      setAppointmentTime(value);
-    }
-  };
-
-  const handleSubmit = () => {
-    if (!healthCenter || !serviceType || !appointmentDate || !appointmentTime) {
-      setAppointmentError("Please select a health center, service, date, and time.");
-      return;
-    }
-
-    console.log("Appointment booking:", {
-      healthCenter,
-      serviceType,
-      date: appointmentDate?.toISOString() || null,
-      time: appointmentTime?.toISOString() || null,
-      preferredDoctor: preferredDoctor || "No Preference",
-      reason,
-    });
-    onClose();
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
-        <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
-        <KeyboardAvoidingView
-          style={appointmentStyles.overlay}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          pointerEvents="box-none"
-        >
-          <View style={[appointmentStyles.container, isDarkMode && { backgroundColor: "#1C2541", borderColor: "#3A506B" }]}>
-            <View style={[appointmentStyles.header, isDarkMode && { borderBottomColor: "#3A506B" }]}>
-              <Text style={[appointmentStyles.title, isDarkMode && { color: "#F8FAFC" }]}>Book Appointment</Text>
-              <TouchableOpacity
-                accessibilityLabel="Close appointment form"
-                onPress={onClose}
-                style={appointmentStyles.closeButton}
-              >
-                <Ionicons name="close" size={24} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              contentContainerStyle={appointmentStyles.formContent}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                Health Center <Text style={appointmentStyles.required}>*</Text>
-              </Text>
-              <View style={[appointmentStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker value={healthCenter} onChange={setHealthCenter} placeholder="Select a health center" options={HEALTH_CENTERS} isDarkMode={isDarkMode} />
-              </View>
-
-              <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                Service Type <Text style={appointmentStyles.required}>*</Text>
-              </Text>
-              <View style={[appointmentStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker value={serviceType} onChange={setServiceType} placeholder="Select a service" options={SERVICE_TYPES} isDarkMode={isDarkMode} />
-              </View>
-
-              <View style={appointmentStyles.dateTimeRow}>
-                <View style={appointmentStyles.dateTimeField}>
-                  <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                    Date <Text style={appointmentStyles.required}>*</Text>
-                  </Text>
-                  {Platform.OS === "web" ? (
-                    React.createElement("input", {
-                      type: "date",
-                      value: formatDateInputValue(appointmentDate),
-                      min: formatDateInputValue(new Date()),
-                      onChange: (event: { target: { value: string } }) =>
-                        setAppointmentDate(parseDateInputValue(event.target.value)),
-                      style: getDateTimeInputStyle(isDarkMode),
-                      "aria-label": "Appointment date",
-                    })
-                  ) : (
-                    <TouchableOpacity
-                      style={[appointmentStyles.dateTimeButton, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}
-                      onPress={() => openPicker("date")}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[appointmentDate ? appointmentStyles.value : appointmentStyles.placeholder, isDarkMode && { color: appointmentDate ? "#F8FAFC" : "#94A3B8" }]}>
-                        {appointmentDate ? appointmentDate.toLocaleDateString() : "Select date"}
-                      </Text>
-                      <Ionicons name="calendar-outline" size={18} color="#38BDF8" />
-                    </TouchableOpacity>
-                  )}
-                </View>
-
-                <View style={appointmentStyles.dateTimeField}>
-                  <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                    Time <Text style={appointmentStyles.required}>*</Text>
-                  </Text>
-                  {Platform.OS === "web" ? (
-                    React.createElement("input", {
-                      type: "time",
-                      value: formatTimeInputValue(appointmentTime),
-                      onChange: (event: { target: { value: string } }) =>
-                        setAppointmentTime(parseTimeInputValue(event.target.value)),
-                      style: getDateTimeInputStyle(isDarkMode),
-                      "aria-label": "Appointment time",
-                    })
-                  ) : (
-                    <TouchableOpacity
-                      style={[appointmentStyles.dateTimeButton, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}
-                      onPress={() => openPicker("time")}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[appointmentTime ? appointmentStyles.value : appointmentStyles.placeholder, isDarkMode && { color: appointmentTime ? "#F8FAFC" : "#94A3B8" }]}>
-                        {appointmentTime
-                          ? appointmentTime.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-                          : "Select time"}
-                      </Text>
-                      <Ionicons name="time-outline" size={18} color="#38BDF8" />
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
-
-              {Platform.OS !== "web" && pickerMode ? (
-                <DateTimePicker
-                  value={pickerMode === "date" ? appointmentDate || new Date() : appointmentTime || new Date()}
-                  mode={pickerMode}
-                  display={Platform.OS === "ios" ? "spinner" : "default"}
-                  onChange={(event, value) => handleDateTimeChange(pickerMode, event, value)}
-                  minimumDate={pickerMode === "date" ? new Date() : undefined}
-                />
-              ) : null}
-
-              {appointmentError ? (
-                <Text style={appointmentStyles.errorText}>{appointmentError}</Text>
-              ) : null}
-
-              <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>Preferred Doctor (Optional)</Text>
-              <View style={[appointmentStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker value={preferredDoctor} onChange={setPreferredDoctor} placeholder="Choose a doctor" options={PREFERRED_DOCTORS} isDarkMode={isDarkMode} />
-              </View>
-
-              <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>Reason for Visit</Text>
-              <TextInput
-                style={[appointmentStyles.reasonInput, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B", color: "#F8FAFC" }]}
-                placeholder="Tell us briefly how we can help"
-                placeholderTextColor="#94A3B8"
-                value={reason}
-                onChangeText={setReason}
-                multiline
-                textAlignVertical="top"
-              />
-
-              <TouchableOpacity
-                style={appointmentStyles.submitButton}
-                onPress={handleSubmit}
-                activeOpacity={0.85}
-              >
-                <Text style={appointmentStyles.submitButtonText}>CONFIRM APPOINTMENT</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </View>
-    </Modal>
-  );
-}
-
-export function ApplySanitationPermitModal({
-  visible,
-  onClose,
-}: ApplySanitationPermitModalProps) {
-  const { isDarkMode } = useTheme();
-  const [businessName, setBusinessName] = useState("");
-  const [businessCategory, setBusinessCategory] = useState("");
-  const [businessAddress, setBusinessAddress] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("");
-  const [uploadedRequirements, setUploadedRequirements] = useState<
-    Record<string, { name: string; uri: string; size?: number } | null>
-  >({});
-
-  const handlePickRequirement = async (title: string) => {
-    // 1. Storage Access Permission Pop-up
-    const hasPermission = await requestFileAccessPermission(title);
-    if (!hasPermission) return;
-
-    try {
-      // 2. Open System Document Picker
-      const res = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'image/jpeg', 'image/png'],
-        copyToCacheDirectory: true,
-      });
-
-      if (!res.canceled && res.assets && res.assets.length > 0) {
-        const asset = res.assets[0];
-
-        // 3. Perform Security, Malware, Size & Extension Validation
-        const securityResult = validateFileSecurity({
-          name: asset.name,
-          size: asset.size,
-          mimeType: asset.mimeType,
-          maxSizeBytes: 10 * 1024 * 1024,
-          isVideo: false,
-        });
-
-        if (!securityResult.isValid) {
-          Alert.alert(
-            securityResult.errorTitle || 'File Security Alert',
-            securityResult.errorMessage || 'The selected file failed security validation.'
-          );
-          return;
-        }
-
-        // 4. Save securely picked file state
-        setUploadedRequirements((prev) => ({
-          ...prev,
-          [title]: {
-            name: securityResult.sanitizedName || asset.name,
-            uri: asset.uri,
-            size: asset.size,
-          },
-        }));
-      }
-    } catch (err) {
-      console.error('[ApplySanitationPermitModal] Picker error:', err);
-      Alert.alert('Error', 'Unable to pick file. Please try again.');
-    }
-  };
-
-  const handleSubmit = () => {
-    console.log("Sanitation permit application:", {
-      businessName,
-      businessCategory,
-      businessAddress,
-      requirements: uploadedRequirements,
-      permitFee: "₱500.00",
-      paymentMethod,
-    });
-    onClose();
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
-        <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
-        <KeyboardAvoidingView
-          style={permitStyles.overlay}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          pointerEvents="box-none"
-        >
-          <View style={[permitStyles.container, isDarkMode && { backgroundColor: "#1C2541", borderColor: "#3A506B" }]}>
-            <View style={[permitStyles.header, isDarkMode && { borderBottomColor: "#3A506B" }]}>
-              <Text style={[permitStyles.title, isDarkMode && { color: "#F8FAFC" }]}>Apply Sanitation Permit</Text>
-              <TouchableOpacity
-                accessibilityLabel="Close sanitation permit form"
-                onPress={onClose}
-                style={permitStyles.closeButton}
-              >
-                <Ionicons name="close" size={24} color="#64748B" />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              contentContainerStyle={permitStyles.formContent}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <Text style={[permitStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                Business Name <Text style={permitStyles.required}>*</Text>
-              </Text>
-              <TextInput
-                style={[permitStyles.input, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B", color: "#F8FAFC" }]}
-                placeholder="Enter registered business name"
-                placeholderTextColor="#64748B"
-                value={businessName}
-                onChangeText={setBusinessName}
-              />
-
-              <Text style={[permitStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                Business Category <Text style={permitStyles.required}>*</Text>
-              </Text>
-              <View style={[permitStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker
-                  value={businessCategory}
-                  onChange={setBusinessCategory}
-                  placeholder="Select Business Category"
-                  options={BUSINESS_CATEGORIES}
-                  isDarkMode={isDarkMode}
-                />
-              </View>
-
-              <Text style={[permitStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                Business Address <Text style={permitStyles.required}>*</Text>
-              </Text>
-              <TextInput
-                style={[permitStyles.input, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B", color: "#F8FAFC" }]}
-                placeholder="Building No, Street, Barangay"
-                placeholderTextColor="#64748B"
-                value={businessAddress}
-                onChangeText={setBusinessAddress}
-              />
-
-              <Text style={[permitStyles.sectionHeader, isDarkMode && { color: "#F8FAFC" }]}>Upload Requirements</Text>
-              {SANITATION_REQUIREMENTS.map((requirement) => {
-                const pickedFile = uploadedRequirements[requirement.title];
-                const isUploaded = Boolean(pickedFile);
-                return (
-                  <View key={requirement.title} style={permitStyles.requirementRow}>
-                    <Ionicons name={isUploaded ? "document-attach-outline" : "document-text-outline"} size={24} color={isUploaded ? "#10B981" : "#0EA5E9"} />
-                    <View style={permitStyles.requirementInfo}>
-                      <Text style={[permitStyles.requirementTitle, isDarkMode && { color: "#F8FAFC" }]}>{requirement.title}</Text>
-                      <Text style={[permitStyles.requirementSubtitle, isDarkMode && { color: isUploaded ? "#10B981" : "#94A3B8" }]} numberOfLines={1}>
-                        {isUploaded ? `📄 ${pickedFile?.name}` : requirement.subtitle}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      style={[permitStyles.uploadButton, isUploaded && permitStyles.uploadedButton]}
-                      onPress={() => handlePickRequirement(requirement.title)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={permitStyles.uploadButtonText}>{isUploaded ? "Added" : "Upload"}</Text>
-                      <Ionicons name={isUploaded ? "checkmark" : "chevron-forward"} size={14} color="#FFFFFF" />
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-
-              <Text style={[permitStyles.feeLabel, isDarkMode && { color: "#F8FAFC" }]}>Permit Fee</Text>
-              <Text style={permitStyles.feeValue}>₱500.00</Text>
-
-              <Text style={[permitStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                Payment Method <Text style={permitStyles.required}>*</Text>
-              </Text>
-              <View style={[permitStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker
-                  value={paymentMethod}
-                  onChange={setPaymentMethod}
-                  placeholder="Select Payment Option"
-                  options={PAYMENT_OPTIONS}
-                  isDarkMode={isDarkMode}
-                />
-              </View>
-
-              <TouchableOpacity
-                style={permitStyles.submitButton}
-                onPress={handleSubmit}
-                activeOpacity={0.85}
-              >
-                <Text style={permitStyles.submitButtonText}>SUBMIT APPLICATION</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </View>
-    </Modal>
-  );
-}
-
-const permitStyles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(15, 23, 42, 0.5)",
-  },
-  container: {
-    maxHeight: "94%",
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    overflow: "hidden",
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2E8F0",
-  },
-  title: { color: "#1E293B", fontSize: 20, fontWeight: "800" },
-  closeButton: { padding: 3 },
-  formContent: { padding: 20, paddingBottom: 80 },
-  label: { color: "#1E293B", fontSize: 13, fontWeight: "700", marginBottom: 7, marginTop: 13 },
-  required: { color: "#DC2626" },
-  input: {
-    height: 48,
-    paddingHorizontal: 12,
-    color: "#1E293B",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    fontSize: 13,
-  },
-  pickerContainer: {
-    height: 50,
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    overflow: "hidden",
-  },
-  picker: { color: "#1E293B", height: 50 },
-  sectionHeader: { color: "#1E293B", fontSize: 16, fontWeight: "800", marginTop: 24, marginBottom: 10 },
-  requirementRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2E8F0",
-    gap: 10,
-  },
-  requirementInfo: { flex: 1 },
-  requirementTitle: { color: "#1E293B", fontSize: 13, fontWeight: "700" },
-  requirementSubtitle: { color: "#64748B", fontSize: 11, marginTop: 3 },
-  uploadButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    backgroundColor: "#0EA5E9",
-    borderRadius: 6,
-  },
-  uploadedButton: { backgroundColor: "#16A34A" },
-  uploadButtonText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  feeLabel: { color: "#1E293B", fontSize: 14, fontWeight: "800", marginTop: 22 },
-  feeValue: { color: "#0EA5E9", fontSize: 25, fontWeight: "900", marginTop: 4 },
-  submitButton: {
-    width: "100%",
-    alignItems: "center",
-    backgroundColor: "#0EA5E9",
-    borderRadius: 8,
-    paddingVertical: 14,
-    marginTop: 20,
-  },
-  submitButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-});
-
-function getDateTimeInputStyle(isDarkMode: boolean) {
-  return {
-    boxSizing: "border-box",
-    width: "100%",
-    height: 50,
-    padding: "0 12px",
-    color: isDarkMode ? "#F8FAFC" : "#0F172A",
-    backgroundColor: isDarkMode ? "#0F172A" : "#FFFFFF",
-    border: `1px solid ${isDarkMode ? "#3A506B" : "#CBD5E1"}`,
-    borderRadius: 8,
-    fontSize: 13,
-    fontFamily: "inherit",
-  } as React.CSSProperties;
-}
-
-const appointmentStyles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(15, 23, 42, 0.5)",
-  },
-  container: {
-    maxHeight: "94%",
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    overflow: "hidden",
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2E8F0",
-  },
-  title: { color: "#0F172A", fontSize: 20, fontWeight: "800" },
-  closeButton: { padding: 3 },
-  formContent: { padding: 20, paddingBottom: 80 },
-  label: { color: "#0F172A", fontSize: 13, fontWeight: "700", marginBottom: 7, marginTop: 13 },
-  required: { color: "#F87171" },
-  pickerContainer: {
-    height: 50,
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    overflow: "hidden",
-  },
-  picker: { color: "#0F172A", height: 50 },
-  dateTimeRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  dateTimeField: { flex: 1 },
-  dateTimeButton: {
-    minHeight: 50,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-  },
-  placeholder: { color: "#94A3B8", fontSize: 13 },
-  value: { color: "#0F172A", fontSize: 13 },
-  errorText: { color: "#DC2626", fontSize: 12, marginTop: 10 },
-  reasonInput: {
-    height: 100,
-    padding: 12,
-    color: "#0F172A",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    fontSize: 13,
-  },
-  submitButton: {
-    width: "100%",
-    alignItems: "center",
-    backgroundColor: "#38BDF8",
-    borderRadius: 8,
-    paddingVertical: 14,
-    marginTop: 24,
-  },
-  submitButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
-});
-
 export function HomeScreen() {
   const router = useRouter();
   const { isDarkMode } = useTheme();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
     isGuest?: string;
     email?: string;
@@ -823,8 +126,8 @@ export function HomeScreen() {
   const activeUserId = session.isGuest
     ? undefined
     : params.citizenUserId
-      ? parseInt(params.citizenUserId, 10)
-      : session.citizen_user_id || undefined;
+    ? parseInt(params.citizenUserId, 10)
+    : session.citizen_user_id || undefined;
   const isGuestMode =
     session.isGuest ||
     params.isGuest === "true" ||
@@ -841,7 +144,7 @@ export function HomeScreen() {
     suffix: "",
     fullName: isGuestMode ? "Guest Resident" : "Active Citizen",
     initials: isGuestMode ? "GR" : "AC",
-    email: activeEmail || (isGuestMode ? "guest@caloocan.gov.ph" : ""),
+    email: activeEmail || (isGuestMode ? "guest@civentral.gov.ph" : ""),
     phone: "",
     address: "",
     city: "Caloocan City",
@@ -854,29 +157,66 @@ export function HomeScreen() {
         ? "CIV-GUEST-2026"
         : "CIV-2026-00001",
     status: isGuestMode ? "Guest" : "Active",
-    isVerified: true,
+    isVerified: false,
     registryCompleted: true,
     biometricEnabled: false,
     memberSince: "2026",
     lastLogin: isGuestMode ? "Current Session (Guest Mode)" : "Just Now",
   });
 
+  const initialIsVerified =
+    Number(session.user?.is_citizen_verified) === 1 ||
+    session.user?.verification_status === 'Approved';
+  const [verificationData, setVerificationData] = useState<{
+    status: 'Not_Submitted' | 'Pending' | 'Under_Review' | 'Returned_For_Correction' | 'Approved' | 'Rejected';
+    citizen_id_number?: string;
+    admin_action_notes?: string;
+    rejection_reason?: string;
+  }>({
+    status: initialIsVerified ? 'Approved' : ((session.user?.verification_status as any) || 'Not_Submitted'),
+    citizen_id_number: session.user?.citizen_id_number,
+  });
+
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
-  const [isAppointmentModalVisible, setIsAppointmentModalVisible] =
-    useState(false);
-  const [isSanitationPermitModalVisible, setIsSanitationPermitModalVisible] =
-    useState(false);
-  const [isImmunizationModalVisible, setIsImmunizationModalVisible] =
-    useState(false);
-  const [isWastewaterModalVisible, setIsWastewaterModalVisible] =
-    useState(false);
-  const [isTrackRequestsModalVisible, setIsTrackRequestsModalVisible] =
-    useState(false);
-  const [isHealthIssueModalVisible, setIsHealthIssueModalVisible] =
-    useState(false);
+  const [underDevModal, setUnderDevModal] = useState<{ visible: boolean; serviceName: string }>({
+    visible: false,
+    serviceName: '',
+  });
+  const [isAuthGateVisible, setIsAuthGateVisible] = useState(false);
+  const [authGateContent, setAuthGateContent] = useState<{ title?: string; message?: string }>({});
+
+  const handleVerifyPress = () => {
+    if (isGuestMode) {
+      setAuthGateContent({
+        title: 'Sign In Required',
+        message:
+          'You must be signed in with a registered Civentral account to verify your citizenship and obtain an official Digital Resident ID.',
+      });
+      setIsAuthGateVisible(true);
+      return;
+    }
+    router.push('/(auth)/verify-citizen');
+  };
+
+  const handleEducationPress = () => {
+    if (isGuestMode) {
+      setAuthGateContent({
+        title: 'Sign In Required',
+        message:
+          `Education assistance and scholarship programs are only accessible to registered ${process.env.EXPO_PUBLIC_CITY_NAME || 'Caloocan City'} citizens. Please sign in to continue.`,
+      });
+      setIsAuthGateVisible(true);
+      return;
+    }
+    setUnderDevModal({ visible: true, serviceName: 'Education and Scholarship' });
+  };
+
+  const [summaryCounts, setSummaryCounts] = useState<SummaryCounts | null>(null);
+  const [isSummaryError, setIsSummaryError] = useState(false);
+  const [recentActivity, setRecentActivity] = useState<ActivityItem[]>([]);
+  const [isOfflineFallback, setIsOfflineFallback] = useState(false);
 
   const loadProfile = async () => {
     if (isGuestMode) return;
@@ -887,31 +227,188 @@ export function HomeScreen() {
     );
     if (res.status === "success" && res.data) {
       const data = res.data;
+      setCachedData(CACHE_KEYS.CITIZEN_PROFILE, data);
+      const isVerifiedCitizen =
+        Number((data as any).is_citizen_verified) === 1 ||
+        (data as any).verification_status === 'Approved';
       setUserProfile((prev) => ({
         ...prev,
         ...data,
         status: data.status || "Active",
+        isVerified: isVerifiedCitizen || prev.isVerified,
+        citizenId: (data as any).citizen_id_number || prev.citizenId,
       }));
+      if (isVerifiedCitizen) {
+        setVerificationData((prev) => ({
+          ...prev,
+          status: 'Approved',
+          citizen_id_number: (data as any).citizen_id_number || prev.citizen_id_number,
+        }));
+      }
+      AuthService.setCurrentUser({
+        email: data.email || activeEmail,
+        citizen_user_id: data.citizen_user_id || activeUserId,
+        user: data,
+      });
     }
+
+    try {
+      const verifRes = await ProfileService.getVerificationStatus(
+        activeUserId || userProfile.citizen_user_id,
+        emailToUse
+      );
+      if (verifRes && verifRes.verification_status) {
+        setCachedData(CACHE_KEYS.VERIFICATION_DATA, verifRes);
+        void checkAndNotifyStatusTransitions({ verificationResult: verifRes });
+        setVerificationData({
+          status: verifRes.verification_status,
+          citizen_id_number: verifRes.citizen_id_number,
+          admin_action_notes: verifRes.admin_action_notes,
+          rejection_reason: verifRes.rejection_reason,
+        });
+        if (verifRes.citizen_id_number) {
+          setUserProfile((prev) => ({
+            ...prev,
+            citizenId: verifRes.citizen_id_number || prev.citizenId,
+            isVerified: verifRes.verification_status === 'Approved',
+          }));
+        } else {
+          setUserProfile((prev) => ({
+            ...prev,
+            isVerified: verifRes.verification_status === 'Approved',
+          }));
+        }
+      }
+    } catch (e) {
+      console.warn('Error loading verification status:', e);
+    }
+  };
+
+  const loadDashboardMetrics = async () => {
+    if (isGuestMode) {
+      setSummaryCounts({ active_requests_count: 0, ready_documents_count: 0, grant_release_count: 0 });
+      setIsSummaryError(false);
+      setRecentActivity([]);
+      setIsOfflineFallback(false);
+      return;
+    }
+
+    let networkCountsSuccess = false;
+    let networkItemsSuccess = false;
+
+    try {
+      const counts = await CivicApiService.getCitizenSummaryCounts();
+      if (counts !== null) {
+        setSummaryCounts(counts);
+        setIsSummaryError(false);
+        setCachedData(CACHE_KEYS.DASHBOARD_COUNTS, counts);
+        networkCountsSuccess = true;
+      } else {
+        const cachedCounts = await getCachedData<SummaryCounts>(CACHE_KEYS.DASHBOARD_COUNTS);
+        if (cachedCounts?.data) {
+          setSummaryCounts(cachedCounts.data);
+          setIsSummaryError(false);
+        } else {
+          setIsSummaryError(true);
+        }
+      }
+    } catch {
+      const cachedCounts = await getCachedData<SummaryCounts>(CACHE_KEYS.DASHBOARD_COUNTS);
+      if (cachedCounts?.data) {
+        setSummaryCounts(cachedCounts.data);
+        setIsSummaryError(false);
+      } else {
+        setIsSummaryError(true);
+      }
+    }
+
+    try {
+      const items = await CivicApiService.getTrackedItems();
+      if (items && items.length > 0) {
+        const mapped: ActivityItem[] = items.slice(0, 3).map((item: TrackedItem) => ({
+          id: item.id,
+          serviceTitle: item.serviceTitle,
+          status: (item.displayStatus as ActivityItem['status']) || 'Processing',
+          updatedAt: item.updatedAt ? item.updatedAt.split(' ')[0] : 'Recently',
+          domainId: 'education',
+        }));
+        setRecentActivity(mapped);
+        setCachedData(CACHE_KEYS.RECENT_ACTIVITY, mapped);
+        networkItemsSuccess = true;
+      } else if (items !== null) {
+        setRecentActivity([]);
+        setCachedData(CACHE_KEYS.RECENT_ACTIVITY, []);
+        networkItemsSuccess = true;
+      } else {
+        const cachedActivity = await getCachedData<ActivityItem[]>(CACHE_KEYS.RECENT_ACTIVITY);
+        if (cachedActivity?.data) {
+          setRecentActivity(cachedActivity.data);
+        } else {
+          setRecentActivity([]);
+        }
+      }
+    } catch {
+      const cachedActivity = await getCachedData<ActivityItem[]>(CACHE_KEYS.RECENT_ACTIVITY);
+      if (cachedActivity?.data) {
+        setRecentActivity(cachedActivity.data);
+      } else {
+        setRecentActivity([]);
+      }
+    }
+
+    // Keep standalone Health app online when optional Education summary/tracker endpoints are unconfigured or empty
+    setIsOfflineFallback(false);
   };
 
   useEffect(() => {
     async function initData() {
       if (isGuestMode) {
+        AuthService.setGuestMode(true);
         setIsLoadingProfile(false);
         return;
       }
+      if (activeUserId || activeEmail) {
+        AuthService.setCurrentUser({
+          email: activeEmail,
+          citizen_user_id: activeUserId,
+        });
+      }
+
+      // Fast stale-while-revalidate initial hydration from offline cache
+      try {
+        const [cachedCounts, cachedActivity, cachedProfile, cachedVerif] = await Promise.all([
+          getCachedData<SummaryCounts>(CACHE_KEYS.DASHBOARD_COUNTS),
+          getCachedData<ActivityItem[]>(CACHE_KEYS.RECENT_ACTIVITY),
+          getCachedData<CitizenProfileData>(CACHE_KEYS.CITIZEN_PROFILE),
+          getCachedData<any>(CACHE_KEYS.VERIFICATION_DATA),
+        ]);
+        if (cachedCounts?.data) setSummaryCounts(cachedCounts.data);
+        if (cachedActivity?.data) setRecentActivity(cachedActivity.data);
+        if (cachedProfile?.data) setUserProfile((prev) => ({ ...prev, ...cachedProfile.data }));
+        if (cachedVerif?.data) setVerificationData((prev) => ({ ...prev, ...cachedVerif.data }));
+      } catch {}
+
       setIsLoadingProfile(true);
-      await loadProfile();
+      await Promise.all([loadProfile(), loadDashboardMetrics()]);
       setIsLoadingProfile(false);
     }
     initData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isGuestMode, activeEmail, activeUserId]);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!isGuestMode) {
+        loadProfile();
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isGuestMode, activeEmail, activeUserId])
+  );
 
   const handleRefresh = async () => {
     if (isGuestMode) return;
     setIsRefreshing(true);
-    await loadProfile();
+    await Promise.all([loadProfile(), loadDashboardMetrics()]);
     setIsRefreshing(false);
   };
 
@@ -919,9 +416,10 @@ export function HomeScreen() {
     userProfile.first_name ||
     (userProfile.fullName ? userProfile.fullName.split(" ")[0] : "Citizen");
 
+  const cityName = process.env.EXPO_PUBLIC_CITY_NAME || 'Caloocan City';
   const locationLabel = userProfile.barangay
-    ? `${userProfile.barangay}, Caloocan City`
-    : "Caloocan City Resident";
+    ? `${userProfile.barangay}, ${cityName}`
+    : `${cityName} Resident`;
 
   const dm = isDarkMode;
   const C = {
@@ -941,7 +439,10 @@ export function HomeScreen() {
   return (
     <View style={[styles.container, { backgroundColor: C.bg }]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 124, 136) },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           !isGuestMode ? (
@@ -976,98 +477,259 @@ export function HomeScreen() {
           </ImageBackground>
         </View>
 
-
         {/* MAIN PADDED CONTAINER WITH OVERLAY CIVIC ACTIVITY CARD */}
         <View style={styles.bodyContent}>
-          {/* SECTION 1: Public Announcements */}
-          <View style={[styles.sectionBlock, styles.lastSection]}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
-                Public Announcements
+          {/* CIVIC ACTIVITY CARD */}
+          <View
+            style={[
+              styles.civicCard,
+              { backgroundColor: C.surface, borderColor: C.border },
+            ]}
+          >
+            <View style={styles.civicCardHeader}>
+              <Text style={[styles.civicCardTitle, { color: C.textPrimary }]}>
+                My Civic Activity
               </Text>
+              <TouchableOpacity
+                onPress={() => router.push("/(tabs)/tracker")}
+                style={styles.viewAllRow}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.viewAllText, { color: dm ? "#38BDF8" : "#2563EB" }]}>
+                  View all
+                </Text>
+                <IconSymbol name="chevron.right" size={14} color={dm ? "#38BDF8" : "#2563EB"} />
+              </TouchableOpacity>
             </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              snapToInterval={312}
-              decelerationRate="fast"
-              scrollEventThrottle={16}
-              onMomentumScrollEnd={(event) => {
-                const index = Math.round(event.nativeEvent.contentOffset.x / 312);
-                setActiveIndex(Math.max(0, Math.min(index, INITIAL_ANNOUNCEMENTS.length - 1)));
-              }}
-            >
-              {INITIAL_ANNOUNCEMENTS.map((announcement) => (
-                <TouchableOpacity
-                  key={announcement.id}
-                  style={[
-                    styles.announcementCard,
-                    { backgroundColor: C.surface, borderColor: C.border },
-                  ]}
-                  onPress={() => console.log(`Read more: ${announcement.id}`)}
-                  activeOpacity={0.85}
-                >
-                  <View style={styles.featuredAccent} />
-                  <View style={styles.featuredContent}>
-                    <View style={styles.featuredTopRow}>
-                      <View style={styles.emergencyBadge}>
-                        <Text style={styles.emergencyBadgeText}>
-                          {announcement.category}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[styles.featuredDate, { color: C.textSecondary }]}
-                        numberOfLines={1}
-                      >
-                        {announcement.date}
-                      </Text>
+
+            {/* 4 ROUNDED PILLAR CARDS */}
+            {(() => {
+              const isLoadingCounts = summaryCounts === null && !isSummaryError && !isGuestMode;
+              const inReviewCount = summaryCounts ? summaryCounts.active_requests_count : 0;
+              const completedCount = summaryCounts
+                ? summaryCounts.ready_documents_count + summaryCounts.grant_release_count
+                : 0;
+              const totalCount = inReviewCount + completedCount;
+
+              return (
+                <View style={styles.pillarGrid}>
+                  {/* PILLAR 1: Total Requests */}
+                  <TouchableOpacity
+                    style={[
+                      styles.pillarCard,
+                      { backgroundColor: dm ? "#0F1E36" : "#EFF6FF" },
+                    ]}
+                    onPress={() => router.push("/(tabs)/tracker")}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.pillarIconBadge, { backgroundColor: "#2563EB" }]}>
+                      <IconSymbol name="doc.text.fill" size={20} color="#FFFFFF" />
                     </View>
-                    <Text
-                      style={[styles.featuredTitle, { color: C.textPrimary }]}
-                    >
-                      {announcement.title}
+                    <Text style={[styles.pillarValue, { color: C.textPrimary }]}>
+                      {isLoadingCounts ? "..." : totalCount}
                     </Text>
-                    <Text
-                      style={[styles.featuredSummary, { color: C.textSecondary }]}
-                      numberOfLines={2}
-                    >
-                      {announcement.summary}
+                    <Text style={[styles.pillarLabel, { color: C.textSecondary }]}>
+                      Total{"\n"}Requests
                     </Text>
-                    <View style={styles.featuredFooter}>
-                      <Text
-                        style={[styles.featuredDept, { color: C.textSecondary }]}
-                        numberOfLines={1}
-                      >
-                        {announcement.department}
-                      </Text>
-                      <View style={styles.readRow}>
-                        <Text style={[styles.readText, { color: C.blue }]}>
-                          Read more
-                        </Text>
-                        <IconSymbol name="chevron.right" size={13} color={C.blue} />
-                      </View>
+                  </TouchableOpacity>
+
+                  {/* PILLAR 2: In Review */}
+                  <TouchableOpacity
+                    style={[
+                      styles.pillarCard,
+                      { backgroundColor: dm ? "#291D07" : "#FFFBEB" },
+                    ]}
+                    onPress={() => router.push("/(tabs)/tracker")}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.pillarIconBadge, { backgroundColor: "#D97706" }]}>
+                      <IconSymbol name="clock.fill" size={20} color="#FFFFFF" />
                     </View>
-                  </View>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            <View style={styles.announcementPagination}>
-              {INITIAL_ANNOUNCEMENTS.map((announcement, index) => (
-                <View
-                  key={announcement.id}
-                  style={[
-                    index === activeIndex
-                      ? styles.announcementDotActive
-                      : styles.announcementDot,
-                    {
-                      backgroundColor:
-                        index === activeIndex ? "#00A3FF" : "#CBD5E1",
-                    },
-                  ]}
-                />
-              ))}
+                    <Text style={[styles.pillarValue, { color: C.textPrimary }]}>
+                      {isLoadingCounts ? "..." : inReviewCount}
+                    </Text>
+                    <Text style={[styles.pillarLabel, { color: C.textSecondary }]}>
+                      In{"\n"}Review
+                    </Text>
+                  </TouchableOpacity>
+
+                  {/* PILLAR 3: Completed */}
+                  <TouchableOpacity
+                    style={[
+                      styles.pillarCard,
+                      { backgroundColor: dm ? "#052818" : "#F0FDF4" },
+                    ]}
+                    onPress={() => router.push("/(tabs)/tracker")}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[styles.pillarIconBadge, { backgroundColor: "#16A34A", borderRadius: 20 }]}>
+                      <IconSymbol name="checkmark.circle.fill" size={20} color="#FFFFFF" />
+                    </View>
+                    <Text style={[styles.pillarValue, { color: C.textPrimary }]}>
+                      {isLoadingCounts ? "..." : completedCount}
+                    </Text>
+                    <Text style={[styles.pillarLabel, { color: C.textSecondary }]}>
+                      Completed{"\n"}Services
+                    </Text>
+                  </TouchableOpacity>
+
+                  {/* PILLAR 4: Digital Resident ID */}
+                  {(() => {
+                    const vStatus = verificationData.status;
+                    const isApproved =
+                      vStatus === 'Approved' ||
+                      userProfile.isVerified ||
+                      Number(session.user?.is_citizen_verified) === 1;
+                    const isPending = vStatus === 'Pending' || vStatus === 'Under_Review';
+                    const isRework = vStatus === 'Returned_For_Correction';
+                    const isDeclined = vStatus === 'Rejected';
+
+                    let pillarBadgeBg = dm ? '#0F1E36' : '#EFF6FF';
+                    let pillarBadgeColor = dm ? '#38BDF8' : '#2563EB';
+                    let pillarStatusLabel = 'Get ID';
+
+                    if (isApproved) {
+                      pillarBadgeBg = dm ? '#052818' : '#DCFCE7';
+                      pillarBadgeColor = '#16A34A';
+                      pillarStatusLabel = 'Active';
+                    } else if (isPending) {
+                      pillarBadgeBg = dm ? '#291D07' : '#FEF3C7';
+                      pillarBadgeColor = '#D97706';
+                      pillarStatusLabel = 'Pending';
+                    } else if (isRework) {
+                      pillarBadgeBg = dm ? '#301306' : '#FFEDD5';
+                      pillarBadgeColor = '#EA580C';
+                      pillarStatusLabel = 'Action';
+                    } else if (isDeclined) {
+                      pillarBadgeBg = dm ? '#300808' : '#FEE2E2';
+                      pillarBadgeColor = '#DC2626';
+                      pillarStatusLabel = 'Declined';
+                    }
+
+                    return (
+                      <TouchableOpacity
+                        style={[
+                          styles.pillarCard,
+                          { backgroundColor: dm ? '#210C36' : '#FAF5FF' },
+                        ]}
+                        onPress={handleVerifyPress}
+                        activeOpacity={0.8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Digital Resident ID: ${pillarStatusLabel}`}
+                      >
+                        <View style={[styles.pillarIconBadge, { backgroundColor: '#9333EA' }]}>
+                          <IconSymbol name="person.text.rectangle.fill" size={20} color="#FFFFFF" />
+                        </View>
+                        <View
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 8,
+                            backgroundColor: pillarBadgeBg,
+                            marginBottom: 4,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '800',
+                              color: pillarBadgeColor,
+                              textAlign: 'center',
+                            }}
+                            numberOfLines={1}
+                          >
+                            {pillarStatusLabel}
+                          </Text>
+                        </View>
+                        <Text style={[styles.pillarLabel, { color: C.textSecondary }]}>
+                          Digital{'\n'}Resident ID
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })()}
+                </View>
+              );
+            })()}
+
+            {/* BOTTOM PAGINATION INDICATOR BAR */}
+            <View style={styles.paginationRow}>
+              <View style={[styles.paginationPillActive, { backgroundColor: dm ? '#38BDF8' : '#2563EB' }]} />
+              <View style={[styles.paginationPill, { backgroundColor: dm ? '#334155' : '#E2E8F0' }]} />
             </View>
           </View>
+
+          {/* OFFLINE NOTICE BANNER */}
+          <OfflineNotice
+            visible={isOfflineFallback}
+            onRetry={handleRefresh}
+            isRetrying={isRefreshing}
+            style={{ marginHorizontal: 0, marginBottom: 14 }}
+          />
+
+          {/* DYNAMIC CITIZEN VERIFICATION ONBOARDING BANNER */}
+          {verificationData.status !== 'Approved' && !userProfile.isVerified && Number(session.user?.is_citizen_verified) !== 1 && (() => {
+            const vStatus = verificationData.status;
+            let bannerBg = dm ? '#0284C7' : '#176B87';
+            let iconName: any = 'checkmark.seal.fill';
+            let bannerTitle = 'Verify Your Citizenship';
+            let bannerSub =
+              'Complete identity verification to access official Digital Resident IDs, scholarship releases, and municipal services.';
+            let buttonText = 'Verify Now';
+
+            if (vStatus === 'Pending' || vStatus === 'Under_Review') {
+              bannerBg = '#D97706';
+              iconName = 'clock.fill';
+              bannerTitle = 'Verification Under Review';
+              bannerSub =
+                'City Civil Registry staff are verifying your documents. Tap to check status.';
+              buttonText = 'Check Status';
+            } else if (vStatus === 'Returned_For_Correction') {
+              bannerBg = '#EA580C';
+              iconName = 'exclamationmark.triangle.fill';
+              bannerTitle = 'Action Required: Rework Requested';
+              bannerSub =
+                'Admin requested corrections on your verification documents. Tap to review & resubmit.';
+              buttonText = 'Review Now';
+            } else if (vStatus === 'Rejected') {
+              bannerBg = '#DC2626';
+              iconName = 'xmark.circle.fill';
+              bannerTitle = 'Application Declined';
+              bannerSub =
+                'Tap to review administrative reason and resubmit your verification.';
+              buttonText = 'Review';
+            }
+
+            return (
+              <TouchableOpacity
+                style={[
+                  styles.registerNowBanner,
+                  { backgroundColor: bannerBg },
+                ]}
+                onPress={handleVerifyPress}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={bannerTitle}
+              >
+                <View style={styles.registerNowBannerLeft}>
+                  <View style={styles.registerNowIconBox}>
+                    <IconSymbol name={iconName} size={20} color="#FFFFFF" />
+                  </View>
+                  <View style={styles.registerNowTextBlock}>
+                    <Text style={styles.registerNowBannerText}>
+                      {bannerTitle}
+                    </Text>
+                    <Text style={styles.registerNowBannerSub} numberOfLines={2}>
+                      {bannerSub}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.registerNowBtn}>
+                  <Text style={styles.registerNowBtnText}>{buttonText}</Text>
+                  <IconSymbol name="chevron.right" size={12} color="#FFFFFF" />
+                </View>
+              </TouchableOpacity>
+            );
+          })()}
 
           {/* SEARCH BAR CONTAINER */}
           <View
@@ -1112,71 +774,217 @@ export function HomeScreen() {
             )}
           </View>
 
-          {/* SECTION 4: SERVICE LAUNCHER */}
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
-                Quick Actions
+        {/* SECTION 4: SERVICE LAUNCHER */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
+              City Services
+            </Text>
+            <TouchableOpacity onPress={() => router.push("/(tabs)/services")}>
+              <Text style={[styles.sectionLink, { color: C.blue }]}>
+                View all
               </Text>
-            </View>
-            <View style={styles.quickActionGrid}>
-              {QUICK_ACTIONS.map((action) => (
-                <TouchableOpacity
-                  key={action.title}
-                  style={[
-                    styles.quickActionItem,
-                    { backgroundColor: dm ? "#1E293B" : C.surface, borderColor: C.border },
-                  ]}
-                  onPress={() => {
-                    if (action.title === "Book\nAppointments") {
-                      setIsAppointmentModalVisible(true);
-                    } else if (action.title === "Apply\nPermit") {
-                      setIsSanitationPermitModalVisible(true);
-                    } else if (action.title === "View\nVaccines") {
-                      setIsImmunizationModalVisible(true);
-                    } else if (action.title === "Request\nService") {
-                      setIsWastewaterModalVisible(true);
-                    } else if (action.title === "Track\nRequests") {
-                      setIsTrackRequestsModalVisible(true);
-                    } else if (action.title === "Report\nIssue") {
-                      setIsHealthIssueModalVisible(true);
-                    } else {
-                      router.push("/(tabs)/services");
-                    }
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name={action.icon} size={24} color={C.blue} />
-                  <Text
-                    style={[
-                      styles.quickActionTitle,
-                      { color: dm ? "#FFFFFF" : C.textPrimary },
-                    ]}
-                    numberOfLines={2}
-                  >
-                    {action.title}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            </TouchableOpacity>
           </View>
-
-          {/* SECTION 5: MY ACTIVITY */}
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
-                My Activity
-              </Text>
-            </View>
-            <View
+          <View style={styles.serviceGrid}>
+            <TouchableOpacity
               style={[
-                styles.activityCard,
+                styles.serviceItem,
                 { backgroundColor: C.surface, borderColor: C.border },
               ]}
+              onPress={() => setUnderDevModal({ visible: true, serviceName: "Barangay Clearance" })}
+              activeOpacity={0.8}
             >
-              {RECENT_ACTIVITY.map((item, index) => {
+              <View
+                style={[
+                  styles.serviceIconBox,
+                  { backgroundColor: C.blueLight },
+                ]}
+              >
+                <IconSymbol
+                  name="person.text.rectangle.fill"
+                  size={20}
+                  color={C.blue}
+                />
+              </View>
+              <View style={styles.serviceTextBlock}>
+                <Text
+                  style={[styles.serviceItemTitle, { color: C.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  Barangay Clearance
+                </Text>
+                <Text
+                  style={[styles.serviceItemSub, { color: C.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  Documents and ID
+                </Text>
+              </View>
+              <IconSymbol
+                name="chevron.right"
+                size={14}
+                color={C.textSecondary}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.serviceItem,
+                { backgroundColor: C.surface, borderColor: C.border },
+              ]}
+              onPress={() => setUnderDevModal({ visible: true, serviceName: "Business Permit" })}
+              activeOpacity={0.8}
+            >
+              <View
+                style={[
+                  styles.serviceIconBox,
+                  { backgroundColor: C.blueLight },
+                ]}
+              >
+                <IconSymbol name="briefcase.fill" size={20} color={C.blue} />
+              </View>
+              <View style={styles.serviceTextBlock}>
+                <Text
+                  style={[styles.serviceItemTitle, { color: C.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  Business Permit
+                </Text>
+                <Text
+                  style={[styles.serviceItemSub, { color: C.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  Apply and renew
+                </Text>
+              </View>
+              <IconSymbol
+                name="chevron.right"
+                size={14}
+                color={C.textSecondary}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.serviceItem,
+                { backgroundColor: C.surface, borderColor: C.border },
+              ]}
+              onPress={() => setUnderDevModal({ visible: true, serviceName: "Real Property Tax" })}
+              activeOpacity={0.8}
+            >
+              <View
+                style={[
+                  styles.serviceIconBox,
+                  { backgroundColor: C.blueLight },
+                ]}
+              >
+                <IconSymbol name="creditcard.fill" size={20} color={C.blue} />
+              </View>
+              <View style={styles.serviceTextBlock}>
+                <Text
+                  style={[styles.serviceItemTitle, { color: C.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  Real Property Tax
+                </Text>
+                <Text
+                  style={[styles.serviceItemSub, { color: C.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  View and pay
+                </Text>
+              </View>
+              <IconSymbol
+                name="chevron.right"
+                size={14}
+                color={C.textSecondary}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.serviceItem,
+                { backgroundColor: C.surface, borderColor: C.border },
+              ]}
+              onPress={handleEducationPress}
+              activeOpacity={0.8}
+            >
+              <View
+                style={[
+                  styles.serviceIconBox,
+                  { backgroundColor: C.blueLight },
+                ]}
+              >
+                <IconSymbol name="book.closed.fill" size={20} color={C.blue} />
+              </View>
+              <View style={styles.serviceTextBlock}>
+                <Text
+                  style={[styles.serviceItemTitle, { color: C.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  Education and Scholarship
+                </Text>
+                <Text
+                  style={[styles.serviceItemSub, { color: C.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  Programs and grants
+                </Text>
+              </View>
+              <IconSymbol
+                name="chevron.right"
+                size={14}
+                color={C.textSecondary}
+              />
+            </TouchableOpacity>
+          </View>
+          <View style={[styles.shortcutRow, { backgroundColor: C.surface, borderColor: C.border }]}>
+            <TouchableOpacity
+              style={styles.shortcutItem}
+              onPress={() => setUnderDevModal({ visible: true, serviceName: "Health and Medical Clinic Services" })}
+              activeOpacity={0.8}
+            >
+              <IconSymbol name="cross.case.fill" size={15} color={C.blue} />
+              <Text style={[styles.shortcutText, { color: C.textPrimary }]}>
+                Health and Medical
+              </Text>
+            </TouchableOpacity>
+            <View
+              style={[styles.shortcutDivider, { backgroundColor: C.border }]}
+            />
+            <TouchableOpacity
+              style={styles.shortcutItem}
+              onPress={() => router.push("/(tabs)/services")}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.shortcutText, { color: C.blue }]}>
+                More City Services
+              </Text>
+              <IconSymbol name="chevron.right" size={14} color={C.blue} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* SECTION 5: MY ACTIVITY */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
+              My Activity
+            </Text>
+            <TouchableOpacity onPress={() => router.push("/(tabs)/tracker")}>
+              <Text style={[styles.sectionLink, { color: C.blue }]}>
+                View all
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <View
+            style={[
+              styles.activityCard,
+              { backgroundColor: C.surface, borderColor: C.border },
+            ]}
+          >
+            {recentActivity.length > 0 ? (
+              recentActivity.map((item, index) => {
                 const statusColor = getStatusColor(item.status);
-                const isLast = index === RECENT_ACTIVITY.length - 1;
+                const isLast = index === recentActivity.length - 1;
                 return (
                   <View key={item.id}>
                     <TouchableOpacity
@@ -1235,37 +1043,115 @@ export function HomeScreen() {
                     )}
                   </View>
                 );
-              })}
-            </View>
+              })
+            ) : (
+              <View style={{ padding: 20, alignItems: "center" }}>
+                <Text style={{ color: C.textSecondary, fontSize: 13 }}>
+                  No recent scholarship activity.
+                </Text>
+              </View>
+            )}
           </View>
+        </View>
 
+        {/* SECTION 6: CITY UPDATES */}
+        <View style={[styles.sectionBlock, styles.lastSection]}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
+              City Updates
+            </Text>
+            <TouchableOpacity
+              onPress={() => router.push("/(tabs)/notifications")}
+            >
+              <Text style={[styles.sectionLink, { color: C.blue }]}>
+                See all
+              </Text>
+            </TouchableOpacity>
+          </View>
+          {INITIAL_ANNOUNCEMENTS[0] && (
+            <TouchableOpacity
+              style={[
+                styles.featuredCard,
+                { backgroundColor: C.surface, borderColor: C.border },
+              ]}
+              onPress={() => setSelectedAnnouncement(INITIAL_ANNOUNCEMENTS[0])}
+              activeOpacity={0.85}
+            >
+              <View style={styles.featuredAccent} />
+              <View style={styles.featuredContent}>
+                <View style={styles.featuredTopRow}>
+                  <View style={styles.emergencyBadge}>
+                    <Text style={styles.emergencyBadgeText}>EMERGENCY</Text>
+                  </View>
+                  <Text
+                    style={[styles.featuredDate, { color: C.textSecondary }]}
+                  >
+                    10 mins ago
+                  </Text>
+                </View>
+                <Text
+                  style={[styles.featuredTitle, { color: C.textPrimary }]}
+                  numberOfLines={2}
+                >
+                  {INITIAL_ANNOUNCEMENTS[0].title}
+                </Text>
+                <Text
+                  style={[styles.featuredSummary, { color: C.textSecondary }]}
+                  numberOfLines={2}
+                >
+                  {INITIAL_ANNOUNCEMENTS[0].summary}
+                </Text>
+                <View style={styles.featuredFooter}>
+                  <Text
+                    style={[styles.featuredDept, { color: C.textSecondary }]}
+                  >
+                    {INITIAL_ANNOUNCEMENTS[0].department}
+                  </Text>
+                  <View style={styles.readRow}>
+                    <Text style={[styles.readText, { color: C.blue }]}>
+                      Read advisory
+                    </Text>
+                    <IconSymbol name="chevron.right" size={13} color={C.blue} />
+                  </View>
+                </View>
+              </View>
+            </TouchableOpacity>
+          )}
+          {INITIAL_ANNOUNCEMENTS[1] && (
+            <TouchableOpacity
+              style={[
+                styles.secondaryRow,
+                { backgroundColor: C.surface, borderColor: C.border },
+              ]}
+              onPress={() => setSelectedAnnouncement(INITIAL_ANNOUNCEMENTS[1])}
+              activeOpacity={0.85}
+            >
+              <View style={styles.secondaryLeft}>
+                <Text style={[styles.secondaryCategory, { color: C.blue }]}>
+                  CITY ANNOUNCEMENT
+                </Text>
+                <Text
+                  style={[styles.secondaryTitle, { color: C.textPrimary }]}
+                  numberOfLines={1}
+                >
+                  {INITIAL_ANNOUNCEMENTS[1].title}
+                </Text>
+                <Text
+                  style={[styles.secondaryDate, { color: C.textSecondary }]}
+                >
+                  {INITIAL_ANNOUNCEMENTS[1].date}
+                </Text>
+              </View>
+              <IconSymbol
+                name="chevron.right"
+                size={16}
+                color={C.textSecondary}
+              />
+            </TouchableOpacity>
+          )}
+        </View>
         </View>
       </ScrollView>
-
-      <BookAppointmentModal
-        visible={isAppointmentModalVisible}
-        onClose={() => setIsAppointmentModalVisible(false)}
-      />
-      <ApplySanitationPermitModal
-        visible={isSanitationPermitModalVisible}
-        onClose={() => setIsSanitationPermitModalVisible(false)}
-      />
-      <ImmunizationRecordsScreen
-        visible={isImmunizationModalVisible}
-        onClose={() => setIsImmunizationModalVisible(false)}
-      />
-      <RequestWastewaterServiceScreen
-        visible={isWastewaterModalVisible}
-        onClose={() => setIsWastewaterModalVisible(false)}
-      />
-      <TrackRequestsScreen
-        visible={isTrackRequestsModalVisible}
-        onClose={() => setIsTrackRequestsModalVisible(false)}
-      />
-      <ReportHealthIssueScreen
-        visible={isHealthIssueModalVisible}
-        onClose={() => setIsHealthIssueModalVisible(false)}
-      />
 
       {/* MODAL 1: QR PASS */}
       <Modal
@@ -1321,14 +1207,30 @@ export function HomeScreen() {
             <Text style={[styles.qrCitizenId, dm && { color: "#38BDF8" }]}>
               {userProfile.citizenId || "CITIZEN-PASS"}
             </Text>
-            <Badge
-              label={
-                isGuestMode
-                  ? "GUEST PASS - CALOOCAN CITY"
-                  : "ACTIVE RESIDENT - CALOOCAN CITY"
-              }
-              variant={isGuestMode ? "neutral" : "success"}
-            />
+            <View style={styles.qrBadgeWrapper}>
+              <Badge
+                label={
+                  userProfile.isVerified || verificationData.status === 'Approved'
+                    ? `VERIFIED CITIZEN • ${cityName.toUpperCase()}`
+                    : isGuestMode
+                    ? `GUEST PASS • ${cityName.toUpperCase()}`
+                    : `ACTIVE RESIDENT • ${cityName.toUpperCase()}`
+                }
+                variant={
+                  userProfile.isVerified || verificationData.status === 'Approved'
+                    ? "success"
+                    : isGuestMode
+                    ? "neutral"
+                    : "info"
+                }
+                style={{
+                  alignSelf: "center",
+                }}
+                textStyle={{
+                  textAlign: "center",
+                }}
+              />
+            </View>
             <Text
               style={[styles.qrInstructionText, dm && { color: "#CBD5E1" }]}
             >
@@ -1419,6 +1321,24 @@ export function HomeScreen() {
           ) : null}
         </View>
       </Modal>
+
+      {/* Reusable Under Development Modal */}
+      <UnderDevelopmentModal
+        visible={underDevModal.visible}
+        serviceName={underDevModal.serviceName}
+        onClose={() => setUnderDevModal({ visible: false, serviceName: "" })}
+      />
+
+      {/* Reusable Auth Gate Modal for Guests */}
+      <AuthGateModal
+        visible={isAuthGateVisible}
+        title={authGateContent.title}
+        message={authGateContent.message}
+        onClose={() => setIsAuthGateVisible(false)}
+      />
     </View>
   );
 }
+
+// Re-export modals for backward compatibility
+export { ApplySanitationPermitModal, BookAppointmentModal } from '@/src/features/services/components/HealthServiceModals';

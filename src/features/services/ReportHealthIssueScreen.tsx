@@ -1,5 +1,6 @@
 import { ThemedPicker } from '@/src/components/common/ThemedPicker';
 import { useTheme } from '@/src/context/ThemeContext';
+import { addHealthRecord } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import React, { useState } from 'react';
@@ -43,13 +44,22 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
   };
 
   const handleSubmit = () => {
-    console.log('Health issue report:', {
-      issueType,
-      incidentLocation,
-      description,
-      attachment,
-      urgency,
+    addHealthRecord({
+      category: 'FILED REPORT',
+      title: issueType || 'Health & Sanitation Report',
+      description: description.trim() || `Priority: ${urgency} — reported to Caloocan Health & Sanitation`,
+      address: incidentLocation.trim() || 'Caloocan City',
+      certificateSubject: issueType || 'Community Health Report',
+      certificateType: 'Caloocan Health & Sanitation Team',
     });
+
+    if (__DEV__) {
+      console.log('Health issue report submitted:', {
+        issueType,
+        hasAttachment: Boolean(attachment),
+        urgency,
+      });
+    }
     onClose?.();
   };
 

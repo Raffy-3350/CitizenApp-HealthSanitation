@@ -1,3 +1,4 @@
+import { AuthGateModal } from "@/src/components/common/AuthGateModal";
 import { Badge } from "@/src/components/ui/Badge";
 import { IconSymbol } from "@/src/components/ui/icon-symbol";
 import { useLanguage } from "@/src/context/LanguageContext";
@@ -9,25 +10,126 @@ import {
   HealthRecord,
   ProfileService,
 } from "@/src/services/profile-service";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  Clipboard,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Path } from "react-native-svg";
+import {
+  resolveCardAssetUrl,
+  resolveCitizenCategory,
+} from "./components/OfficialCitizenCard";
+import { CitizenQrModal } from "./profile/modals/CitizenQrModal";
 import { styles } from "./styles/ProfileScreen.styles";
+import { isApprovedVerificationStatus } from "./verification/VerificationStatusGuards";
+
+const CITY_NAME = process.env.EXPO_PUBLIC_CITY_NAME || "Caloocan City";
+
+function getHeroStatusBadgeConfig(params: {
+  isVerified: boolean;
+  isGuestMode: boolean;
+  isUnderReview: boolean;
+  isReturned: boolean;
+  isRejected: boolean;
+  isDarkMode: boolean;
+}) {
+  const { isVerified, isGuestMode, isUnderReview, isReturned, isRejected, isDarkMode } = params;
+  if (isVerified) {
+    return {
+      label: "VERIFIED RESIDENT",
+      bg: isDarkMode ? "#064E3B" : "#DCFCE7",
+      border: isDarkMode ? "#059669" : "#BBF7D0",
+      text: isDarkMode ? "#4ADE80" : "#15803D",
+      icon: "checkmark-circle" as const,
+    };
+  }
+  if (isGuestMode) {
+    return {
+      label: "GUEST SESSION",
+      bg: isDarkMode ? "#1C2541" : "#F1F5F9",
+      border: isDarkMode ? "#3A506B" : "#CBD5E1",
+      text: isDarkMode ? "#94A3B8" : "#475569",
+      icon: "person-outline" as const,
+    };
+  }
+  if (isReturned) {
+    return {
+      label: "ACTION REQUIRED",
+      bg: isDarkMode ? "rgba(234, 88, 12, 0.2)" : "#FFEDD5",
+      border: isDarkMode ? "#EA580C" : "#FED7AA",
+      text: isDarkMode ? "#FDBA74" : "#C2410C",
+      icon: "alert-circle-outline" as const,
+    };
+  }
+  if (isRejected) {
+    return {
+      label: "VERIFICATION DECLINED",
+      bg: isDarkMode ? "#3B1D28" : "#FEE2E2",
+      border: isDarkMode ? "#991B1B" : "#FECACA",
+      text: isDarkMode ? "#F87171" : "#B91C1C",
+      icon: "close-circle-outline" as const,
+    };
+  }
+  if (isUnderReview) {
+    return {
+      label: "UNDER REVIEW",
+      bg: isDarkMode ? "rgba(217, 119, 6, 0.2)" : "#FEF3C7",
+      border: isDarkMode ? "#B45309" : "#FDE68A",
+      text: isDarkMode ? "#FBBF24" : "#B45309",
+      icon: "time-outline" as const,
+    };
+  }
+  return {
+    label: "UNVERIFIED",
+    bg: isDarkMode ? "#1C2541" : "#F1F5F9",
+    border: isDarkMode ? "#3A506B" : "#CBD5E1",
+    text: isDarkMode ? "#CBD5E1" : "#475569",
+    icon: "shield-outline" as const,
+  };
+}
+
+function formatVerifiedMunicipalAddress(data: any): string {
+  if (!data) return "";
+  const barangayRaw = String(data.barangay || "").trim();
+  const barangayPart = barangayRaw
+    ? /^barangay\b/i.test(barangayRaw)
+      ? barangayRaw
+      : `Barangay ${barangayRaw}`
+    : "";
+
+  const districtRaw = String(data.district || "").trim();
+  const districtPart = districtRaw
+    ? /^district\b/i.test(districtRaw)
+      ? districtRaw
+      : `District ${districtRaw}`
+    : "";
+
+  const parts = [
+    data.street_address,
+    barangayPart,
+    districtPart,
+    data.city || CITY_NAME,
+  ].filter(Boolean);
+
+  return parts.length > 0 ? parts.join(", ") : String(data.address || "");
+}
 
 function SkeletonItem({
   width,
@@ -488,11 +590,13 @@ const languageStyles = StyleSheet.create({
 
 export function ProfileScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
     isGuest?: string;
     email?: string;
     phone?: string;
     citizenUserId?: string;
+    openDigitalId?: string;
   }>();
 
   // Check active session or params
@@ -515,11 +619,6 @@ export function ProfileScreen() {
     params.isGuest === "true" ||
     (!activeEmail && !activePhone && !activeUserId);
 
-  // Active sub-tab state: 'overview' | 'settings'
-  const [activeTab, setActiveTab] = useState<"overview" | "settings">(
-    "overview",
-  );
-
   // Loading & Refresh State
   const [isLoadingApi, setIsLoadingApi] = useState(!isGuestMode);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -536,44 +635,82 @@ export function ProfileScreen() {
     email: activeEmail || (isGuestMode ? "guest@caloocan.gov.ph" : ""),
     phone: "",
     address: "",
-    city: "Caloocan City",
+    city: CITY_NAME,
     barangay: "",
     birthDate: "",
     civilStatus: "",
-    citizenId: activeUserId
-      ? `CIV-2026-${String(activeUserId).padStart(5, "0")}`
-      : isGuestMode
-        ? "CIV-GUEST-2026"
+    citizenId: isGuestMode
+      ? "CIV-GUEST-2026"
+      : activeUserId
+        ? `CIV-2026-${String(activeUserId).padStart(5, "0")}`
         : "",
     status: isGuestMode ? "Guest" : "Active",
-    isVerified: true,
-    registryCompleted: true,
+    isVerified: false,
+    registryCompleted: false,
     biometricEnabled: false,
     memberSince: "",
     lastLogin: isGuestMode ? "Current Session (Guest Mode)" : "",
   });
 
-  // Settings State, Theme & Language
-  const { isDarkMode, setIsDarkMode } = useTheme();
-  const { language, setLanguage, labels } = useLanguage();
-  const [selectedLanguage, setSelectedLanguage] = useState<"en" | "tl">(language);
-  const [isLanguageModalVisible, setIsLanguageModalVisible] = useState(false);
-  const [biometricsEnabled, setBiometricsEnabled] = useState(
-    userProfile.biometricEnabled,
-  );
-  const [pushNotificationsEnabled, setPushNotificationsEnabled] =
-    useState(true);
-  const [sosAlertsEnabled, setSosAlertsEnabled] = useState(true);
+  // Citizen Verification & Digital ID State
+  const [verificationStatus, setVerificationStatus] = useState<
+    | "Not_Submitted"
+    | "Pending"
+    | "Under_Review"
+    | "Returned_For_Correction"
+    | "Approved"
+    | "Rejected"
+  >("Not_Submitted");
+  const [verificationData, setVerificationData] = useState<any>(null);
+  const [avatarPhotoError, setAvatarPhotoError] = useState(false);
+  const [isAuthGateVisible, setIsAuthGateVisible] = useState(false);
+
+  const isCitizenApproved =
+    !isGuestMode &&
+    (isApprovedVerificationStatus(verificationStatus) ||
+      Boolean(verificationData?.is_verified) ||
+      Number((session.user as any)?.is_citizen_verified) === 1);
+
+  const effectiveCitizenIdNumber = useMemo(() => {
+    return (
+      verificationData?.citizen_id_number ||
+      (isCitizenApproved ? userProfile.citizenId || "CAL-2026-000001" : "")
+    );
+  }, [verificationData, isCitizenApproved, userProfile.citizenId]);
+
+  const verifiedPhotoUrl = useMemo(() => {
+    if (!isCitizenApproved) return null;
+    return resolveCardAssetUrl(verificationData?.photo_1x1_url);
+  }, [isCitizenApproved, verificationData]);
+
+  useEffect(() => {
+    setAvatarPhotoError(false);
+  }, [verifiedPhotoUrl]);
+
+  const { isDarkMode } = useTheme();
+  const { labels } = useLanguage();
+  const [copiedId, setCopiedId] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Modals & Loading
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
+
+  useEffect(() => {
+    if (params.openDigitalId === "true") {
+      setIsQrModalVisible(true);
+      router.setParams({ openDigitalId: undefined });
+    }
+  }, [params.openDigitalId, router]);
   const [isEditProfileModalVisible, setIsEditProfileModalVisible] =
     useState(false);
   const [isLogoutModalVisible, setIsLogoutModalVisible] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [isPrivacyPolicyModalVisible, setIsPrivacyPolicyModalVisible] = useState(false);
-  const [hasScrolledToEnd, setHasScrolledToEnd] = useState(false);
-  const [hasAgreedToPolicy, setHasAgreedToPolicy] = useState(false);
 
   // Temporary Edit Form State
   const [editFirstName, setEditFirstName] = useState(userProfile.first_name || "");
@@ -604,124 +741,75 @@ export function ProfileScreen() {
   const [isFamilyExpanded, setIsFamilyExpanded] = useState(false);
   const [isHealthExpanded, setIsHealthExpanded] = useState(false);
 
-  // Change Password Form State
-  const [isChangePasswordModalVisible, setIsChangePasswordModalVisible] =
-    useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmNewPassword, setConfirmNewPassword] = useState("");
-  const [isCurrentPasswordVisible, setIsCurrentPasswordVisible] =
-    useState(false);
-  const [isNewPasswordVisible, setIsNewPasswordVisible] = useState(false);
-  const [isConfirmNewPasswordVisible, setIsConfirmNewPasswordVisible] =
-    useState(false);
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const [changePasswordErrorMessage, setChangePasswordErrorMessage] = useState<
-    string | null
-  >(null);
-  const [isSuccessToastVisible, setIsSuccessToastVisible] = useState(false);
-
-  // New Password Strength Evaluation
-  const newHasMinLength = newPassword.length >= 8;
-  const newHasUpper = /[A-Z]/.test(newPassword);
-  const newHasLower = /[a-z]/.test(newPassword);
-  const newHasNumber = /[0-9]/.test(newPassword);
-  const newHasSymbol = /[!@#$%^&*(),.?":{}|<>]/.test(newPassword);
-
-  const getNewStrengthLevel = (): "weak" | "medium" | "strong" | "" => {
-    if (newPassword.length === 0) return "";
-    let score = 0;
-    if (newHasMinLength) score += 1;
-    if (newHasUpper && newHasLower) score += 1;
-    if (newHasNumber) score += 1;
-    if (newHasSymbol) score += 1;
-
-    if (
-      score >= 4 &&
-      newHasMinLength &&
-      newHasUpper &&
-      newHasLower &&
-      newHasNumber &&
-      newHasSymbol
-    ) {
-      return "strong";
-    } else if (score >= 3 && newHasMinLength) {
-      return "medium";
-    } else {
-      return "weak";
-    }
-  };
-
-  const newStrengthLevel = getNewStrengthLevel();
-
-  const handleChangePassword = async () => {
-    setChangePasswordErrorMessage(null);
-
-    if (!currentPassword) {
-      setChangePasswordErrorMessage("Please enter your current password.");
-      return;
-    }
-
-    if (!newPassword) {
-      setChangePasswordErrorMessage("Please enter a new password.");
-      return;
-    }
-
-    if (newStrengthLevel !== "strong") {
-      setChangePasswordErrorMessage("New password must be STRONG to be saved.");
-      return;
-    }
-
-    if (newPassword !== confirmNewPassword) {
-      setChangePasswordErrorMessage("New passwords do not match.");
-      return;
-    }
-
-    setIsChangingPassword(true);
-    const response = await AuthService.changePassword({
-      citizenUserId: userProfile.citizen_user_id || 0,
-      email: userProfile.email,
-      currentPassword,
-      newPassword,
-    });
-    setIsChangingPassword(false);
-
-    if (response.status === "success") {
-      // Clear fields
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmNewPassword("");
-      setIsChangePasswordModalVisible(false);
-
-      setIsSuccessToastVisible(true);
-      setTimeout(() => {
-        setIsSuccessToastVisible(false);
-      }, 2500);
-    } else {
-      setChangePasswordErrorMessage(
-        response.message || "Failed to update password.",
-      );
-    }
-  };
-
-  // 1. Fetch Profile Data from PHP API (get-profile.php) - Skip if Guest Mode
+  // 1. Fetch Profile & Verification Status from PHP API - Skip if Guest Mode
   const fetchProfileFromApi = async () => {
     if (isGuestMode) return;
 
     const identifierToUse =
       activeEmail || activePhone || userProfile.email || userProfile.phone;
-    const response = await ProfileService.getProfile(
-      identifierToUse,
-      activeUserId || userProfile.citizen_user_id,
-      activePhone,
-    );
+    const targetUserId = activeUserId || userProfile.citizen_user_id;
+
+    const [response, vRes] = await Promise.all([
+      ProfileService.getProfile(identifierToUse, targetUserId, activePhone),
+      ProfileService.getVerificationStatus(targetUserId, identifierToUse).catch(
+        () => null,
+      ),
+    ]);
+
+    const isReachableVerif =
+      Boolean(vRes) &&
+      !(
+        vRes?.verification_status === "Not_Submitted" &&
+        !vRes?.data &&
+        typeof vRes?.message === "string" &&
+        vRes.message.includes("Unable to reach")
+      );
+
+    let approvedFromVerif = false;
+    let combinedVData: any = null;
+
+    if (isReachableVerif && vRes?.verification_status) {
+      setVerificationStatus(vRes.verification_status);
+      combinedVData = {
+        ...(vRes.data || {}),
+        ...vRes,
+      };
+      setVerificationData(combinedVData);
+      approvedFromVerif =
+        isApprovedVerificationStatus(vRes.verification_status) ||
+        Boolean(vRes.is_verified);
+    }
 
     if (response.status === "success" && response.data) {
       const data = response.data;
+      const isApproved =
+        approvedFromVerif ||
+        Boolean(data.isVerified) ||
+        Number((session.user as any)?.is_citizen_verified) === 1;
+      const resolvedVerifiedAddr =
+        isApproved && combinedVData
+          ? formatVerifiedMunicipalAddress(combinedVData)
+          : "";
+
       setUserProfile((prev) => ({
         ...prev,
         ...data,
+        first_name:
+          (isApproved && combinedVData?.first_name) ||
+          data.first_name ||
+          prev.first_name,
+        last_name:
+          (isApproved && combinedVData?.last_name) ||
+          data.last_name ||
+          prev.last_name,
+        middle_name:
+          (isApproved && combinedVData?.middle_name) ||
+          data.middle_name ||
+          prev.middle_name,
+        suffix:
+          (isApproved && combinedVData?.suffix) || data.suffix || prev.suffix,
         fullName:
+          (isApproved && combinedVData?.full_name) ||
           data.fullName ||
           `${data.first_name || ""} ${data.last_name || ""}`.trim() ||
           prev.fullName ||
@@ -731,13 +819,34 @@ export function ProfileScreen() {
           (data.first_name
             ? data.first_name.charAt(0).toUpperCase()
             : prev.initials || "CC"),
+        barangay:
+          (isApproved && combinedVData?.barangay) ||
+          data.barangay ||
+          prev.barangay,
+        address: resolvedVerifiedAddr || data.address || prev.address,
+        citizenId:
+          (isApproved && combinedVData?.citizen_id_number) ||
+          data.citizenId ||
+          prev.citizenId,
         status: data.status || "Active",
+        isVerified: isApproved,
+        registryCompleted: isApproved,
+      }));
+    } else if (approvedFromVerif && combinedVData) {
+      const resolvedVerifiedAddr = formatVerifiedMunicipalAddress(combinedVData);
+      setUserProfile((prev) => ({
+        ...prev,
+        citizenId: combinedVData.citizen_id_number || prev.citizenId,
+        barangay: combinedVData.barangay || prev.barangay,
+        address: resolvedVerifiedAddr || prev.address,
+        first_name: combinedVData.first_name || prev.first_name,
+        last_name: combinedVData.last_name || prev.last_name,
+        middle_name: combinedVData.middle_name || prev.middle_name,
+        suffix: combinedVData.suffix || prev.suffix,
+        fullName: combinedVData.full_name || prev.fullName,
         isVerified: true,
         registryCompleted: true,
       }));
-      if (response.data.biometricEnabled !== undefined) {
-        setBiometricsEnabled(response.data.biometricEnabled);
-      }
     }
   };
 
@@ -753,6 +862,14 @@ export function ProfileScreen() {
     }
     loadData();
   }, [isGuestMode, activeEmail, activeUserId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isGuestMode) {
+        fetchProfileFromApi();
+      }
+    }, [isGuestMode, activeEmail, activeUserId]),
+  );
 
   const handleRefresh = async () => {
     if (isGuestMode) return;
@@ -885,479 +1002,777 @@ export function ProfileScreen() {
     return <ProfileSkeletonLoading isDarkMode={isDarkMode} />;
   }
 
+  const isVerified = isCitizenApproved;
+  const isUnderReview =
+    verificationStatus === "Pending" || verificationStatus === "Under_Review";
+  const isReturned = verificationStatus === "Returned_For_Correction";
+  const isRejected = verificationStatus === "Rejected";
+
+  const displayName =
+    verificationData?.full_name ||
+    userProfile.fullName ||
+    (isGuestMode ? "Guest Resident" : `${CITY_NAME} Resident`);
+  const displayBarangay =
+    verificationData?.barangay || userProfile.barangay || "";
+  const displayDistrict = verificationData?.district || "";
+  const displayCity = userProfile.city || CITY_NAME;
+  const passLocation = [
+    displayBarangay
+      ? /^barangay\b|^brgy\.?\b/i.test(displayBarangay.trim())
+        ? displayBarangay.trim()
+        : `Brgy. ${displayBarangay.trim()}`
+      : "",
+    displayDistrict
+      ? /^district\b/i.test(displayDistrict.trim())
+        ? displayDistrict.trim()
+        : `District ${displayDistrict.trim()}`
+      : "",
+    displayCity,
+  ]
+    .filter(Boolean)
+    .join(" • ");
+  const displayAddress =
+    verificationData?.street_address || userProfile.address || "Not set";
+  const displayDob = verificationData?.birth_date || userProfile.birthDate || "Not set";
+  const genderCivilParts = [
+    verificationData?.sex,
+    verificationData?.civil_status || userProfile.civilStatus,
+  ].filter(Boolean);
+  const displayGenderCivil =
+    genderCivilParts.length > 0 ? genderCivilParts.join(" • ") : "Not set";
+
+  const displayId = effectiveCitizenIdNumber || userProfile.citizenId || "";
+  const statusBadge = getHeroStatusBadgeConfig({
+    isVerified,
+    isGuestMode,
+    isUnderReview,
+    isReturned,
+    isRejected,
+    isDarkMode,
+  });
+
+  const citizenCategory = isVerified
+    ? resolveCitizenCategory(
+        verificationData?.birth_date || userProfile.birthDate || null,
+        Boolean(verificationData?.is_pwd || verificationData?.pwd),
+        Boolean(
+          verificationData?.is_non_resident || verificationData?.non_resident,
+        ),
+      )
+    : null;
+
+  const cleanBrgyLabel = displayBarangay
+    ? /^barangay\b|^brgy\.?\b/i.test(displayBarangay.trim())
+      ? displayBarangay.trim()
+      : `Brgy. ${displayBarangay.trim()}`
+    : displayCity;
+
+  const handleOpenVerification = () => {
+    if (isGuestMode) {
+      setIsAuthGateVisible(true);
+      return;
+    }
+    router.push("/(auth)/verify-citizen" as any);
+  };
+
+  const handleCopyCitizenId = () => {
+    if (!displayId) return;
+    Clipboard.setString(displayId);
+    setCopiedId(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedId(false), 1800);
+  };
+
+  const unverifiedActionCopy = isGuestMode
+    ? {
+        icon: "person-circle-outline" as const,
+        title: "Sign In for Official Citizen Services",
+        description:
+          "Sign in or register an account to verify your residency and unlock your Digital Resident QR ID.",
+        ctaLabel: "Sign In to Continue →",
+      }
+    : isReturned
+      ? {
+          icon: "alert-circle-outline" as const,
+          title: "Corrections Needed on Verification",
+          description:
+            verificationData?.admin_action_notes ||
+            "Civil Registry requested document updates. Review remarks and resubmit.",
+          ctaLabel: "Resubmit Documents →",
+        }
+      : isRejected
+        ? {
+            icon: "close-circle-outline" as const,
+            title: "Verification Not Approved",
+            description:
+              verificationData?.rejection_reason ||
+              "Your previous verification was not approved. Review the details and re-apply.",
+            ctaLabel: "Review & Re-apply →",
+          }
+        : isUnderReview
+          ? {
+              icon: "time-outline" as const,
+              title: "Identity Verification Under Review",
+              description:
+                `${CITY_NAME} Civil Registry officers are reviewing your submitted identification and residency records.`,
+              ctaLabel: "Check Verification Status →",
+            }
+          : {
+              icon: "shield-checkmark-outline" as const,
+              title: `Get Official ${CITY_NAME} Citizen ID`,
+              description:
+                "Verify once with a valid government ID to unlock your official QR Pass and municipal services.",
+              ctaLabel: "Start Citizen Verification →",
+            };
+
+  const iconTint = isDarkMode ? "#38BDF8" : "#176B87";
+
   return (
     <View
       style={[styles.container, isDarkMode && { backgroundColor: "#0B132B" }]}
     >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.profileScrollContent,
+          { paddingBottom: Math.max(insets.bottom + 124, 136) },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           !isGuestMode ? (
             <RefreshControl
               refreshing={isRefreshing}
               onRefresh={handleRefresh}
-              tintColor="#176B87"
+              tintColor={iconTint}
             />
           ) : undefined
         }
       >
-        {/* Top Citizen ID Header Card */}
-        <View
-          style={[
-            styles.headerCard,
-            isDarkMode && {
-              backgroundColor: "#1C2541",
-              borderColor: "#3A506B",
-            },
-          ]}
-        >
-          <View style={styles.avatarRow}>
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarText}>
-                {userProfile.initials || (isGuestMode ? "GR" : "...")}
-              </Text>
-              <View
-                style={[
-                  styles.onlineBadgeDot,
-                  isGuestMode && styles.guestBadgeDot,
-                ]}
-              />
-            </View>
-            <View style={styles.headerInfo}>
-              <View style={styles.nameRow}>
-                <Text
-                  style={[
-                    styles.userNameText,
-                    isDarkMode && { color: "#F8FAFC" },
-                  ]}
-                >
-                  {userProfile.fullName || "Loading Profile..."}
-                </Text>
-              </View>
-              {userProfile.citizenId ? (
-                <Text
-                  style={[
-                    styles.citizenIdText,
-                    isDarkMode && { color: "#94A3B8" },
-                  ]}
-                >
-                  ID: {userProfile.citizenId}
-                </Text>
-              ) : null}
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  marginTop: 2,
-                }}
-              >
-                <IconSymbol
-                  name="location.fill"
-                  size={12}
-                  color="#176B87"
-                  style={{ marginRight: 4 }}
-                />
-                <Text
-                  style={[
-                    styles.barangayText,
-                    isDarkMode && { color: "#CBD5E1" },
-                  ]}
-                >
-                  {userProfile.barangay
-                    ? `${userProfile.barangay}, Caloocan City`
-                    : "Caloocan City Resident"}
-                </Text>
-              </View>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.qrHeaderBtn,
-                isDarkMode && {
-                  backgroundColor: "#0F172A",
-                  borderColor: "#3A506B",
-                },
-              ]}
-              onPress={() => setIsQrModalVisible(true)}
-              activeOpacity={0.8}
+        {/* A. Centered Curved Top Hero & Overlapping Avatar */}
+        <View style={styles.curvedHeroWrapper}>
+          <View style={styles.curvedBackdropBox}>
+            <Svg
+              width="100%"
+              height={86}
+              viewBox="0 0 360 86"
+              preserveAspectRatio="none"
             >
-              <IconSymbol name="qrcode" size={24} color="#176B87" />
-              <Text style={styles.qrBtnLabel}>QR ID</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Status Badges */}
-          <View style={styles.badgesRow}>
-            <Badge
-              label={
-                isGuestMode
-                  ? "GUEST USER"
-                  : `${(userProfile.status || "Active").toUpperCase()} RESIDENT`
-              }
-              variant={isGuestMode ? "neutral" : "success"}
-            />
-            <View style={styles.badgeSpacer} />
-            <Badge
-              label={
-                isGuestMode
-                  ? "TEMPORARY SESSION"
-                  : userProfile.memberSince
-                    ? `MEMBER SINCE ${userProfile.memberSince.toUpperCase()}`
-                    : "REGISTERED CITIZEN"
-              }
-              variant="neutral"
-            />
-          </View>
-        </View>
-
-        {/* Tab Navigation Controls (Overview and Settings only) */}
-        <View
-          style={[
-            styles.tabBarContainer,
-            isDarkMode && {
-              backgroundColor: "#1C2541",
-              borderColor: "#3A506B",
-            },
-          ]}
-        >
-          <TouchableOpacity
-            style={[
-              styles.tabButton,
-              activeTab === "overview" &&
-                (isDarkMode
-                  ? { backgroundColor: "#176B87" }
-                  : styles.tabButtonActive),
-            ]}
-            onPress={() => setActiveTab("overview")}
-            activeOpacity={0.7}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <IconSymbol
-                name="person.crop.circle.fill"
-                size={16}
-                color={
-                  activeTab === "overview"
-                    ? isDarkMode
-                      ? "#FFFFFF"
-                      : "#176B87"
-                    : isDarkMode
-                      ? "#94A3B8"
-                      : "#64748B"
-                }
-                style={{ marginRight: 6 }}
+              <Path
+                d="M 0,0 L 360,0 L 360,52 Q 180,94 0,52 Z"
+                fill={isDarkMode ? "#1C2541" : "#EBF5FB"}
               />
-              <Text
-                style={[
-                  styles.tabButtonText,
-                  activeTab === "overview" && styles.tabButtonTextActive,
-                  isDarkMode && {
-                    color: activeTab === "overview" ? "#FFFFFF" : "#E2E8F0",
-                    fontWeight: "700",
-                  },
-                ]}
-              >
-                {labels.overviewTab}
-              </Text>
-            </View>
-          </TouchableOpacity>
+              <Path
+                d="M 0,52 Q 180,94 360,52"
+                stroke={isDarkMode ? "#2D3B5E" : "#D3E7F4"}
+                strokeWidth={1.2}
+                fill="none"
+              />
+            </Svg>
+          </View>
 
           <TouchableOpacity
-            style={[
-              styles.tabButton,
-              activeTab === "settings" &&
-                (isDarkMode
-                  ? { backgroundColor: "#176B87" }
-                  : styles.tabButtonActive),
-            ]}
-            onPress={() => setActiveTab("settings")}
-            activeOpacity={0.7}
+            style={styles.avatarOuterWrapper}
+            onPress={() => {
+              if (!isGuestMode) handleOpenEditModal();
+            }}
+            disabled={isGuestMode}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isGuestMode ? "Resident avatar" : "Edit profile information"
+            }
           >
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <IconSymbol
-                name="gearshape.fill"
-                size={16}
-                color={
-                  activeTab === "settings"
-                    ? isDarkMode
-                      ? "#FFFFFF"
-                      : "#176B87"
-                    : isDarkMode
-                      ? "#94A3B8"
-                      : "#64748B"
-                }
-                style={{ marginRight: 6 }}
-              />
-              <Text
-                style={[
-                  styles.tabButtonText,
-                  activeTab === "settings" && styles.tabButtonTextActive,
-                  isDarkMode && {
-                    color: activeTab === "settings" ? "#FFFFFF" : "#E2E8F0",
-                    fontWeight: "700",
-                  },
-                ]}
-              >
-                {labels.settingsTab}
-              </Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {isLoadingApi && !isRefreshing ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="small" color="#176B87" />
-            <Text style={styles.loadingText}>
-              Loading profile from get-profile.php...
-            </Text>
-          </View>
-        ) : null}
-
-        {/* TAB CONTENT: 1. OVERVIEW */}
-        {activeTab === "overview" && (
-          <View style={styles.sectionStack}>
-            {/* Personal Details Card */}
             <View
               style={[
-                styles.card,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
+                styles.heroAvatarCircle,
+                isDarkMode && styles.heroAvatarCircleDark,
+              ]}
+            >
+              {isVerified && verifiedPhotoUrl && !avatarPhotoError ? (
+                <Image
+                  source={{ uri: verifiedPhotoUrl }}
+                  style={styles.heroAvatarImage}
+                  resizeMode="cover"
+                  onError={() => setAvatarPhotoError(true)}
+                />
+              ) : (
+                <Text style={styles.heroAvatarInitials}>
+                  {userProfile.initials || (isGuestMode ? "GR" : "C")}
+                </Text>
+              )}
+            </View>
+
+            {!isGuestMode ? (
+              <View
+                style={[
+                  styles.avatarEditBadge,
+                  isDarkMode && styles.avatarEditBadgeDark,
+                ]}
+              >
+                <Ionicons
+                  name="pencil"
+                  size={13}
+                  color={isDarkMode ? "#0B132B" : "#FFFFFF"}
+                />
+              </View>
+            ) : null}
+          </TouchableOpacity>
+
+          <View style={styles.heroIdentityBlock}>
+            <Text
+              style={[
+                styles.heroDisplayName,
+                isDarkMode && styles.heroDisplayNameDark,
+              ]}
+              numberOfLines={2}
+            >
+              {displayName}
+            </Text>
+
+            {userProfile.email || displayId ? (
+              <View style={styles.heroContactSubRow}>
+                {userProfile.email ? (
+                  <Text
+                    style={[
+                      styles.heroContactText,
+                      isDarkMode && styles.heroContactTextDark,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {userProfile.email}
+                  </Text>
+                ) : null}
+                {userProfile.email && displayId ? (
+                  <Text
+                    style={[
+                      styles.heroContactText,
+                      isDarkMode && styles.heroContactTextDark,
+                    ]}
+                  >
+                    |
+                  </Text>
+                ) : null}
+                {displayId ? (
+                  <TouchableOpacity
+                    style={styles.heroCopyChip}
+                    onPress={handleCopyCitizenId}
+                    activeOpacity={0.65}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Copy ID ${displayId}`}
+                  >
+                    <Text
+                      style={[
+                        styles.heroCopyIdText,
+                        isDarkMode && styles.heroCopyIdTextDark,
+                        copiedId && {
+                          color: isDarkMode ? "#4ADE80" : "#15803D",
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {copiedId ? "Copied" : displayId}
+                    </Text>
+                    <Ionicons
+                      name={copiedId ? "checkmark" : "copy-outline"}
+                      size={12}
+                      color={
+                        copiedId
+                          ? isDarkMode
+                            ? "#4ADE80"
+                            : "#15803D"
+                          : iconTint
+                      }
+                    />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
+
+            <View style={styles.heroStatusLocationRow}>
+              <View
+                style={[
+                  styles.heroStatusPill,
+                  {
+                    backgroundColor: statusBadge.bg,
+                    borderColor: statusBadge.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={statusBadge.icon}
+                  size={12}
+                  color={statusBadge.text}
+                />
+                <Text
+                  style={[
+                    styles.heroStatusPillText,
+                    { color: statusBadge.text },
+                  ]}
+                >
+                  {statusBadge.label}
+                </Text>
+              </View>
+
+              {isVerified ? (
+                <View style={styles.heroLocationChip}>
+                  <Ionicons
+                    name="location-outline"
+                    size={13}
+                    color={isDarkMode ? "#94A3B8" : "#64748B"}
+                  />
+                  <Text
+                    style={[
+                      styles.heroLocationText,
+                      isDarkMode && styles.heroLocationTextDark,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {passLocation}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.dossierBodyStack}>
+          {/* Group 1: Primary Credential / Verification Action Card */}
+          {isVerified ? (
+            <View
+              style={[
+                styles.verifiedCredentialCard,
+                isDarkMode && styles.verifiedCredentialCardDark,
+              ]}
+            >
+              <View style={styles.credentialTopRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.credentialEyebrow}>
+                    DIGITAL RESIDENT ID
+                  </Text>
+                  <Text style={styles.credentialTitle} numberOfLines={1}>
+                    {citizenCategory?.title || "RESIDENT"} • {cleanBrgyLabel}
+                  </Text>
+                </View>
+
+                <View style={styles.credentialMetaRight}>
+                  <Text style={styles.credentialEyebrow}>MEMBER SINCE</Text>
+                  <Text style={styles.credentialMetaValue}>
+                    {userProfile.memberSince || "2026"}
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.credentialQrCtaBtn,
+                  isDarkMode && styles.credentialQrCtaBtnDark,
+                ]}
+                onPress={() => setIsQrModalVisible(true)}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Open Digital ID and QR"
+              >
+                <Ionicons
+                  name="qr-code-outline"
+                  size={17}
+                  color={isDarkMode ? "#0B132B" : "#0F4C64"}
+                />
+                <Text
+                  style={[
+                    styles.credentialQrCtaText,
+                    isDarkMode && styles.credentialQrCtaTextDark,
+                  ]}
+                >
+                  Open Digital ID & QR →
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.verifyActionCard,
+                isDarkMode && styles.verifyActionCardDark,
+                isReturned && { borderColor: "#EA580C" },
+                isRejected && {
+                  borderColor: isDarkMode ? "#991B1B" : "#FCA5A5",
                 },
               ]}
             >
-              <View style={styles.cardHeaderRow}>
-                <View style={styles.cardHeaderLeft}>
-                  <IconSymbol name="person.fill" size={20} color="#176B87" />
+              <View style={styles.verifyActionHeader}>
+                <View
+                  style={[
+                    styles.verifyActionIconBox,
+                    isDarkMode && styles.verifyActionIconBoxDark,
+                    isReturned && {
+                      backgroundColor: isDarkMode
+                        ? "rgba(234, 88, 12, 0.2)"
+                        : "#FFEDD5",
+                    },
+                    isRejected && {
+                      backgroundColor: isDarkMode ? "#3B1D28" : "#FEE2E2",
+                    },
+                    isUnderReview && {
+                      backgroundColor: isDarkMode
+                        ? "rgba(217, 119, 6, 0.2)"
+                        : "#FEF3C7",
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={unverifiedActionCopy.icon}
+                    size={20}
+                    color={
+                      isReturned
+                        ? "#EA580C"
+                        : isRejected
+                          ? isDarkMode
+                            ? "#F87171"
+                            : "#DC2626"
+                          : isUnderReview
+                            ? isDarkMode
+                              ? "#FBBF24"
+                              : "#D97706"
+                            : iconTint
+                    }
+                  />
+                </View>
+
+                <View style={styles.verifyActionTextCol}>
                   <Text
                     style={[
-                      styles.cardTitle,
-                      isDarkMode && { color: "#F8FAFC" },
+                      styles.verifyActionTitle,
+                      isDarkMode && styles.verifyActionTitleDark,
                     ]}
                   >
-                    {labels.personalInformation}
+                    {unverifiedActionCopy.title}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.verifyActionSub,
+                      isDarkMode && styles.verifyActionSubDark,
+                    ]}
+                  >
+                    {unverifiedActionCopy.description}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  onPress={handleOpenEditModal}
-                  activeOpacity={0.7}
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.verifyActionCtaBtn,
+                  isDarkMode && styles.verifyActionCtaBtnDark,
+                  isReturned && { backgroundColor: "#EA580C" },
+                  isRejected && { backgroundColor: "#DC2626" },
+                ]}
+                onPress={handleOpenVerification}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={unverifiedActionCopy.ctaLabel}
+              >
+                <Text style={styles.verifyActionCtaText}>
+                  {unverifiedActionCopy.ctaLabel}
+                </Text>
+              </TouchableOpacity>
+
+              <Text
+                style={[
+                  styles.verifyPerksLine,
+                  isDarkMode && styles.verifyPerksLineDark,
+                ]}
+              >
+                Digital QR ID • Verified Profile • Health & Sanitation
+              </Text>
+            </View>
+          )}
+
+          {/* Group 2: Account & Contact */}
+          <View
+            style={[
+              styles.dossierCard,
+              isDarkMode && styles.dossierCardDark,
+            ]}
+          >
+            <Text
+              style={[
+                styles.dossierSectionLabel,
+                isDarkMode && styles.dossierSectionLabelDark,
+              ]}
+            >
+              Account & Contact
+            </Text>
+
+            {!isGuestMode ? (
+              <TouchableOpacity
+                style={[
+                  styles.dossierRow,
+                  styles.dossierRowDivider,
+                  isDarkMode && styles.dossierRowDividerDark,
+                ]}
+                onPress={handleOpenEditModal}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Edit Profile Information"
+              >
+                <View
+                  style={[
+                    styles.dossierRowIconBox,
+                    isDarkMode && styles.dossierRowIconBoxDark,
+                  ]}
                 >
-                  <View
+                  <Ionicons name="create-outline" size={16} color={iconTint} />
+                </View>
+                <View style={styles.dossierRowContent}>
+                  <Text
                     style={[
-                      styles.editIconBadge,
-                      isDarkMode && { backgroundColor: "#176B87" },
+                      styles.dossierActionLabel,
+                      isDarkMode && styles.dossierActionLabelDark,
                     ]}
                   >
-                    <IconSymbol name="pencil" size={14} color="#FFFFFF" />
+                    {labels.editProfile || "Edit Profile Information"}
+                  </Text>
+                  <View style={styles.dossierActionRight}>
                     <Text
                       style={[
-                        styles.editText,
-                        isDarkMode && { color: "#FFFFFF" },
+                        styles.dossierActionHint,
+                        isDarkMode && styles.dossierActionHintDark,
                       ]}
                     >
-                      {labels.editProfile}
+                      Update
                     </Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={15}
+                      color={iconTint}
+                    />
                   </View>
-                </TouchableOpacity>
+                </View>
+              </TouchableOpacity>
+            ) : null}
 
+            <View
+              style={[
+                styles.dossierRow,
+                styles.dossierRowDivider,
+                isDarkMode && styles.dossierRowDividerDark,
+              ]}
+            >
+              <View
+                style={[
+                  styles.dossierRowIconBox,
+                  isDarkMode && styles.dossierRowIconBoxDark,
+                ]}
+              >
+                <Ionicons name="mail-outline" size={16} color={iconTint} />
               </View>
-
-              <View style={styles.infoGrid}>
-                <View style={styles.infoRow}>
-                  <IconSymbol
-                    name="envelope.fill"
-                    size={16}
-                    color={isDarkMode ? "#94A3B8" : "#64748B"}
-                  />
-                  <View style={styles.infoContent}>
-                    <Text
-                      style={[
-                        styles.infoLabel,
-                        isDarkMode && { color: "#94A3B8" },
-                      ]}
-                    >
-                      {labels.emailAddress}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.infoValue,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {userProfile.email || labels.notProvided}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
+              <View style={styles.dossierRowContent}>
+                <Text
                   style={[
-                    styles.infoDivider,
-                    isDarkMode && { backgroundColor: "#3A506B" },
+                    styles.dossierRowLabel,
+                    isDarkMode && styles.dossierRowLabelDark,
                   ]}
-                />
-
-                <View style={styles.infoRow}>
-                  <IconSymbol
-                    name="phone.fill"
-                    size={16}
-                    color={isDarkMode ? "#94A3B8" : "#64748B"}
-                  />
-                  <View style={styles.infoContent}>
-                    <Text
-                      style={[
-                        styles.infoLabel,
-                        isDarkMode && { color: "#94A3B8" },
-                      ]}
-                    >
-                      {labels.mobileNumber}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.infoValue,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {userProfile.phone || labels.notProvided}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
+                >
+                  {labels.emailAddress || "Email Address"}
+                </Text>
+                <Text
                   style={[
-                    styles.infoDivider,
-                    isDarkMode && { backgroundColor: "#3A506B" },
+                    styles.dossierRowValue,
+                    isDarkMode && styles.dossierRowValueDark,
                   ]}
-                />
-
-                <View style={styles.infoRow}>
-                  <IconSymbol
-                    name="location.fill"
-                    size={16}
-                    color={isDarkMode ? "#94A3B8" : "#64748B"}
-                  />
-                  <View style={styles.infoContent}>
-                    <Text
-                      style={[
-                        styles.infoLabel,
-                        isDarkMode && { color: "#94A3B8" },
-                      ]}
-                    >
-                      {labels.registeredAddress}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.infoValue,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {userProfile.address
-                        ? userProfile.address
-                        : labels.notSetServices}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
-                  style={[
-                    styles.infoDivider,
-                    isDarkMode && { backgroundColor: "#3A506B" },
-                  ]}
-                />
-
-                <View style={styles.twoColumnRow}>
-                  <View style={styles.columnHalf}>
-                    <Text
-                      style={[
-                        styles.infoLabel,
-                        isDarkMode && { color: "#94A3B8" },
-                      ]}
-                    >
-                      {labels.barangay || "Barangay"}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.infoValue,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {userProfile.barangay || "Barangay 171"}
-                    </Text>
-                  </View>
-                  <View style={styles.columnHalf}>
-                    <Text
-                      style={[
-                        styles.infoLabel,
-                        isDarkMode && { color: "#94A3B8" },
-                      ]}
-                    >
-                      {labels.civilStatus || "Civil Status"}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.infoValue,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {userProfile.civilStatus || "Single"}
-                    </Text>
-                  </View>
-                </View>
-
-                <View
-                  style={[
-                    styles.infoDivider,
-                    isDarkMode && { backgroundColor: "#3A506B" },
-                  ]}
-                />
-
-                <View style={styles.twoColumnRow}>
-                  <View style={styles.columnHalf}>
-                    <Text
-                      style={[
-                        styles.infoLabel,
-                        isDarkMode && { color: "#94A3B8" },
-                      ]}
-                    >
-                      {labels.lastActiveLogin}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.infoValue,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {isGuestMode ? labels.currentSessionGuest : (userProfile.lastLogin || "N/A")}
-                    </Text>
-                  </View>
-                  <View style={styles.columnHalf}>
-                    <Text
-                      style={[
-                        styles.infoLabel,
-                        isDarkMode && { color: "#94A3B8" },
-                      ]}
-                    >
-                      {labels.registryStatus}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.infoValue,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {isGuestMode ? labels.guestSession : "Active (Verified)"}
-                    </Text>
-                  </View>
-                </View>
+                  numberOfLines={1}
+                >
+                  {userProfile.email || labels.notProvided || "Not set"}
+                </Text>
               </View>
             </View>
+
+            <View style={styles.dossierRow}>
+              <View
+                style={[
+                  styles.dossierRowIconBox,
+                  isDarkMode && styles.dossierRowIconBoxDark,
+                ]}
+              >
+                <Ionicons name="call-outline" size={16} color={iconTint} />
+              </View>
+              <View style={styles.dossierRowContent}>
+                <Text
+                  style={[
+                    styles.dossierRowLabel,
+                    isDarkMode && styles.dossierRowLabelDark,
+                  ]}
+                >
+                  Mobile Number
+                </Text>
+                <Text
+                  style={[
+                    styles.dossierRowValue,
+                    isDarkMode && styles.dossierRowValueDark,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {userProfile.phone || labels.notProvided || "Not provided"}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Group 3: Civic Residency & Identity */}
+          <View
+            style={[
+              styles.dossierCard,
+              isDarkMode && styles.dossierCardDark,
+            ]}
+          >
+            <Text
+              style={[
+                styles.dossierSectionLabel,
+                isDarkMode && styles.dossierSectionLabelDark,
+              ]}
+            >
+              {labels.personalInformation || "Civic Residency & Identity"}
+            </Text>
+
+            <View
+              style={[
+                styles.dossierRow,
+                styles.dossierRowDivider,
+                isDarkMode && styles.dossierRowDividerDark,
+              ]}
+            >
+              <View
+                style={[
+                  styles.dossierRowIconBox,
+                  isDarkMode && styles.dossierRowIconBoxDark,
+                ]}
+              >
+                <Ionicons name="calendar-outline" size={16} color={iconTint} />
+              </View>
+              <View style={styles.dossierRowContent}>
+                <Text
+                  style={[
+                    styles.dossierRowLabel,
+                    isDarkMode && styles.dossierRowLabelDark,
+                  ]}
+                >
+                  Date of Birth
+                </Text>
+                <Text
+                  style={[
+                    styles.dossierRowValue,
+                    isDarkMode && styles.dossierRowValueDark,
+                  ]}
+                >
+                  {displayDob}
+                </Text>
+              </View>
+            </View>
+
+            <View
+              style={[
+                styles.dossierRow,
+                styles.dossierRowDivider,
+                isDarkMode && styles.dossierRowDividerDark,
+              ]}
+            >
+              <View
+                style={[
+                  styles.dossierRowIconBox,
+                  isDarkMode && styles.dossierRowIconBoxDark,
+                ]}
+              >
+                <Ionicons name="person-outline" size={16} color={iconTint} />
+              </View>
+              <View style={styles.dossierRowContent}>
+                <Text
+                  style={[
+                    styles.dossierRowLabel,
+                    isDarkMode && styles.dossierRowLabelDark,
+                  ]}
+                >
+                  Gender & Civil Status
+                </Text>
+                <Text
+                  style={[
+                    styles.dossierRowValue,
+                    isDarkMode && styles.dossierRowValueDark,
+                  ]}
+                >
+                  {displayGenderCivil}
+                </Text>
+              </View>
+            </View>
+
+            <View
+              style={[
+                styles.dossierRow,
+                styles.dossierRowDivider,
+                isDarkMode && styles.dossierRowDividerDark,
+              ]}
+            >
+              <View
+                style={[
+                  styles.dossierRowIconBox,
+                  isDarkMode && styles.dossierRowIconBoxDark,
+                ]}
+              >
+                <Ionicons name="business-outline" size={16} color={iconTint} />
+              </View>
+              <View style={styles.dossierRowContent}>
+                <Text
+                  style={[
+                    styles.dossierRowLabel,
+                    isDarkMode && styles.dossierRowLabelDark,
+                  ]}
+                >
+                  Barangay
+                </Text>
+                <Text
+                  style={[
+                    styles.dossierRowValue,
+                    isDarkMode && styles.dossierRowValueDark,
+                  ]}
+                >
+                  {displayBarangay || "Not set"}
+                </Text>
+              </View>
+            </View>
+
+            <View style={[styles.dossierRow, styles.dossierRowTopAligned]}>
+              <View
+                style={[
+                  styles.dossierRowIconBox,
+                  isDarkMode && styles.dossierRowIconBoxDark,
+                ]}
+              >
+                <Ionicons name="location-outline" size={16} color={iconTint} />
+              </View>
+              <View style={styles.dossierRowContentStacked}>
+                <Text
+                  style={[
+                    styles.dossierRowLabel,
+                    isDarkMode && styles.dossierRowLabelDark,
+                  ]}
+                >
+                  Residential Address
+                </Text>
+                <Text
+                  style={[
+                    styles.dossierRowValueStacked,
+                    isDarkMode && styles.dossierRowValueDark,
+                  ]}
+                >
+                  {displayAddress}
+                </Text>
+              </View>
+            </View>
+          </View>
 
             {/* Family Members Card — Accordion */}
             <View
               style={[
-                styles.card,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                },
+                styles.dossierCard,
+                isDarkMode && styles.dossierCardDark,
+                { paddingVertical: 10 },
               ]}
             >
               {/* Tappable header row acts as the toggle */}
@@ -1365,84 +1780,88 @@ export function ProfileScreen() {
                 onPress={() => setIsFamilyExpanded((prev) => !prev)}
                 activeOpacity={0.75}
               >
-                <View style={styles.cardHeaderRow}>
-                  <View style={styles.cardHeaderLeft}>
-                    <IconSymbol name="person.2.fill" size={20} color="#176B87" />
-                    <Text style={[styles.cardTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                      {labels.familyMembersTitle || "Family Members & Dependents"}
-                    </Text>
+                <View style={[styles.dossierRow, { paddingVertical: 4 }]}>
+                  <View
+                    style={[
+                      styles.dossierRowIconBox,
+                      isDarkMode && styles.dossierRowIconBoxDark,
+                    ]}
+                  >
+                    <IconSymbol name="person.2.fill" size={16} color={iconTint} />
                   </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <View
-                      style={[
-                        {
+                  <View style={styles.dossierRowContent}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.dossierActionLabel, isDarkMode && styles.dossierActionLabelDark]}>
+                        {labels.familyMembersTitle || "Family Members & Dependents"}
+                      </Text>
+                      <Text style={[styles.dossierRowLabel, isDarkMode && styles.dossierRowLabelDark, { marginTop: 2, fontSize: 12 }]}>
+                        {isFamilyExpanded
+                          ? (labels.familyMembersSubtitle || "Registered family members linked to your citizen account.")
+                          : `${familyMembers.length} registered member${familyMembers.length !== 1 ? "s" : ""} — tap to expand`}
+                      </Text>
+                    </View>
+                    <View style={styles.dossierActionRight}>
+                      <View
+                        style={{
                           backgroundColor: isDarkMode ? "#0F2942" : "#E0F2FE",
                           borderRadius: 10,
                           paddingHorizontal: 8,
                           paddingVertical: 3,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: "700", color: "#176B87" }}>
-                        {familyMembers.length}
-                      </Text>
+                        }}
+                      >
+                        <Text style={[styles.dossierActionHint, isDarkMode && styles.dossierActionHintDark, { fontSize: 11 }]}>
+                          {familyMembers.length}
+                        </Text>
+                      </View>
+                      <IconSymbol
+                        name={isFamilyExpanded ? "chevron.up" : "chevron.down"}
+                        size={16}
+                        color={isDarkMode ? "#94A3B8" : "#64748B"}
+                      />
                     </View>
-                    <IconSymbol
-                      name={isFamilyExpanded ? "chevron.up" : "chevron.down"}
-                      size={16}
-                      color={isDarkMode ? "#94A3B8" : "#64748B"}
-                    />
                   </View>
                 </View>
-                <Text style={[{ fontSize: 12, color: "#64748B", marginTop: 2 }, isDarkMode && { color: "#94A3B8" }]}>
-                  {isFamilyExpanded
-                    ? (labels.familyMembersSubtitle || "Registered family members linked to your citizen account.")
-                    : `${familyMembers.length} registered member${familyMembers.length !== 1 ? "s" : ""} — tap to expand`}
-                </Text>
               </TouchableOpacity>
 
               {/* Expanded content */}
               {isFamilyExpanded && (
-                <View style={{ marginTop: 14 }}>
-                  <View style={[styles.infoDivider, isDarkMode && { backgroundColor: "#3A506B" }, { marginBottom: 14 }]} />
+                <View style={{ marginTop: 8 }}>
+                  <View style={[styles.dossierRowDivider, isDarkMode && styles.dossierRowDividerDark, { marginBottom: 6 }]} />
 
                   {familyMembers.length === 0 ? (
-                    <Text style={{ fontSize: 13, color: "#94A3B8", fontStyle: "italic", textAlign: "center", paddingVertical: 12 }}>
+                    <Text style={[styles.dossierRowLabel, isDarkMode && styles.dossierRowLabelDark, { fontStyle: "italic", textAlign: "center", paddingVertical: 12 }]}>
                       {labels.noFamilyMembers || "No Family Members Registered"}
                     </Text>
                   ) : (
                     familyMembers.map((member, index) => (
-                      <View key={member.id}>
-                        {index > 0 && (
-                          <View style={[styles.infoDivider, isDarkMode && { backgroundColor: "#3A506B" }, { marginVertical: 10 }]} />
-                        )}
-                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                          <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-                            <View
-                              style={{
-                                width: 40,
-                                height: 40,
-                                borderRadius: 20,
-                                backgroundColor: isDarkMode ? "#0F2942" : "#E0F2FE",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                marginRight: 12,
-                              }}
-                            >
-                              <IconSymbol
-                                name={member.relationship === "Spouse" ? "heart.fill" : member.relationship === "Child" ? "person.crop.circle.fill" : "person.fill"}
-                                size={18}
-                                color="#176B87"
-                              />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <Text style={[{ fontSize: 15, fontWeight: "700", color: "#0F172A" }, isDarkMode && { color: "#F8FAFC" }]}>
-                                {member.fullName}
-                              </Text>
-                              <Text style={[{ fontSize: 12, color: "#64748B", marginTop: 2 }, isDarkMode && { color: "#94A3B8" }]}>
-                                {member.birthDate} • {member.gender}{member.citizenId ? ` • ${member.citizenId}` : ""}
-                              </Text>
-                            </View>
+                      <View
+                        key={member.id}
+                        style={[
+                          styles.dossierRow,
+                          index < familyMembers.length - 1 && styles.dossierRowDivider,
+                          index < familyMembers.length - 1 && isDarkMode && styles.dossierRowDividerDark,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.dossierRowIconBox,
+                            isDarkMode && styles.dossierRowIconBoxDark,
+                          ]}
+                        >
+                          <IconSymbol
+                            name={member.relationship === "Spouse" ? "heart.fill" : member.relationship === "Child" ? "person.crop.circle.fill" : "person.fill"}
+                            size={16}
+                            color={iconTint}
+                          />
+                        </View>
+                        <View style={styles.dossierRowContent}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.dossierActionLabel, isDarkMode && styles.dossierActionLabelDark]}>
+                              {member.fullName}
+                            </Text>
+                            <Text style={[styles.dossierRowLabel, isDarkMode && styles.dossierRowLabelDark, { fontSize: 12, marginTop: 2 }]}>
+                              {member.birthDate} • {member.gender}{member.citizenId ? ` • ${member.citizenId}` : ""}
+                            </Text>
                           </View>
                           <Badge
                             variant={member.relationship === "Spouse" ? "info" : member.relationship === "Child" ? "success" : "neutral"}
@@ -1458,21 +1877,22 @@ export function ProfileScreen() {
                     onPress={() => setIsAddFamilyModalVisible(true)}
                     activeOpacity={0.7}
                     style={{
-                      marginTop: 14,
+                      marginTop: 8,
+                      marginBottom: 4,
                       flexDirection: "row",
                       alignItems: "center",
                       justifyContent: "center",
                       gap: 6,
                       paddingVertical: 10,
-                      borderRadius: 10,
+                      borderRadius: 12,
                       borderWidth: 1,
                       borderStyle: "dashed",
-                      borderColor: isDarkMode ? "#3A506B" : "#94C5D1",
-                      backgroundColor: isDarkMode ? "#0B132B" : "#F0F9FF",
+                      borderColor: isDarkMode ? "#2D3B5E" : "#94C5D1",
+                      backgroundColor: isDarkMode ? "#0F2942" : "#F0F9FF",
                     }}
                   >
-                    <IconSymbol name="plus.circle.fill" size={15} color="#176B87" />
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: "#176B87" }}>
+                    <IconSymbol name="plus.circle.fill" size={15} color={iconTint} />
+                    <Text style={[styles.dossierActionHint, isDarkMode && styles.dossierActionHintDark]}>
                       {labels.addFamilyMember || "Add Family Member"}
                     </Text>
                   </TouchableOpacity>
@@ -1483,11 +1903,9 @@ export function ProfileScreen() {
             {/* Health Records Card — Accordion */}
             <View
               style={[
-                styles.card,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                },
+                styles.dossierCard,
+                isDarkMode && styles.dossierCardDark,
+                { paddingVertical: 10 },
               ]}
             >
               {/* Tappable header row acts as the toggle */}
@@ -1495,84 +1913,90 @@ export function ProfileScreen() {
                 onPress={() => setIsHealthExpanded((prev) => !prev)}
                 activeOpacity={0.75}
               >
-                <View style={styles.cardHeaderRow}>
-                  <View style={styles.cardHeaderLeft}>
-                    <IconSymbol name="cross.case.fill" size={20} color="#176B87" />
-                    <Text style={[styles.cardTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                      {labels.healthRecordsTitle || "My Health Records & Immunizations"}
-                    </Text>
+                <View style={[styles.dossierRow, { paddingVertical: 4 }]}>
+                  <View
+                    style={[
+                      styles.dossierRowIconBox,
+                      isDarkMode && styles.dossierRowIconBoxDark,
+                    ]}
+                  >
+                    <IconSymbol name="cross.case.fill" size={16} color={iconTint} />
                   </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <View
-                      style={{
-                        backgroundColor: isDarkMode ? "#173B3A" : "#DCFCE7",
-                        borderRadius: 10,
-                        paddingHorizontal: 8,
-                        paddingVertical: 3,
-                      }}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: "700", color: "#16A34A" }}>
-                        {healthRecords.length}
+                  <View style={styles.dossierRowContent}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.dossierActionLabel, isDarkMode && styles.dossierActionLabelDark]}>
+                        {labels.healthRecordsTitle || "My Health Records & Immunizations"}
+                      </Text>
+                      <Text style={[styles.dossierRowLabel, isDarkMode && styles.dossierRowLabelDark, { marginTop: 2, fontSize: 12 }]}>
+                        {isHealthExpanded
+                          ? (labels.healthRecordsSubtitle || "Verified medical checkups, immunizations, and clinical clearances.")
+                          : `${healthRecords.length} record${healthRecords.length !== 1 ? "s" : ""} on file — tap to expand`}
                       </Text>
                     </View>
-                    <IconSymbol
-                      name={isHealthExpanded ? "chevron.up" : "chevron.down"}
-                      size={16}
-                      color={isDarkMode ? "#94A3B8" : "#64748B"}
-                    />
+                    <View style={styles.dossierActionRight}>
+                      <View
+                        style={{
+                          backgroundColor: isDarkMode ? "#173B3A" : "#DCFCE7",
+                          borderRadius: 10,
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: isDarkMode ? "#4ADE80" : "#16A34A" }}>
+                          {healthRecords.length}
+                        </Text>
+                      </View>
+                      <IconSymbol
+                        name={isHealthExpanded ? "chevron.up" : "chevron.down"}
+                        size={16}
+                        color={isDarkMode ? "#94A3B8" : "#64748B"}
+                      />
+                    </View>
                   </View>
                 </View>
-                <Text style={[{ fontSize: 12, color: "#64748B", marginTop: 2 }, isDarkMode && { color: "#94A3B8" }]}>
-                  {isHealthExpanded
-                    ? (labels.healthRecordsSubtitle || "Verified medical checkups, immunizations, and clinical clearances.")
-                    : `${healthRecords.length} record${healthRecords.length !== 1 ? "s" : ""} on file — tap to expand`}
-                </Text>
               </TouchableOpacity>
 
               {/* Expanded content */}
               {isHealthExpanded && (
-                <View style={{ marginTop: 14 }}>
-                  <View style={[styles.infoDivider, isDarkMode && { backgroundColor: "#3A506B" }, { marginBottom: 14 }]} />
+                <View style={{ marginTop: 8 }}>
+                  <View style={[styles.dossierRowDivider, isDarkMode && styles.dossierRowDividerDark, { marginBottom: 6 }]} />
 
                   {healthRecords.length === 0 ? (
-                    <Text style={{ fontSize: 13, color: "#94A3B8", fontStyle: "italic", textAlign: "center", paddingVertical: 12 }}>
+                    <Text style={[styles.dossierRowLabel, isDarkMode && styles.dossierRowLabelDark, { fontStyle: "italic", textAlign: "center", paddingVertical: 12 }]}>
                       {labels.noHealthRecords || "No Health Records Found"}
                     </Text>
                   ) : (
                     healthRecords.map((record, index) => (
-                      <View key={record.id}>
-                        {index > 0 && (
-                          <View style={[styles.infoDivider, isDarkMode && { backgroundColor: "#3A506B" }, { marginVertical: 10 }]} />
-                        )}
-                        <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}>
-                          <View style={{ flexDirection: "row", alignItems: "flex-start", flex: 1, marginRight: 8 }}>
-                            <View
-                              style={{
-                                width: 38,
-                                height: 38,
-                                borderRadius: 12,
-                                backgroundColor: isDarkMode ? "#173B3A" : "#DCFCE7",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                marginRight: 10,
-                                marginTop: 2,
-                              }}
-                            >
-                              <IconSymbol name="doc.text.fill" size={16} color="#16A34A" />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <Text style={[{ fontSize: 14, fontWeight: "700", color: "#0F172A" }, isDarkMode && { color: "#F8FAFC" }]}>
-                                {record.title}
+                      <View
+                        key={record.id}
+                        style={[
+                          styles.dossierRow,
+                          styles.dossierRowTopAligned,
+                          index < healthRecords.length - 1 && styles.dossierRowDivider,
+                          index < healthRecords.length - 1 && isDarkMode && styles.dossierRowDividerDark,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.dossierRowIconBox,
+                            { backgroundColor: isDarkMode ? "#173B3A" : "#DCFCE7", marginTop: 2 },
+                          ]}
+                        >
+                          <IconSymbol name="doc.text.fill" size={16} color={isDarkMode ? "#4ADE80" : "#16A34A"} />
+                        </View>
+                        <View style={styles.dossierRowContent}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.dossierActionLabel, isDarkMode && styles.dossierActionLabelDark]}>
+                              {record.title}
+                            </Text>
+                            <Text style={[styles.dossierRowLabel, isDarkMode && styles.dossierRowLabelDark, { fontSize: 12, marginTop: 2 }]}>
+                              {record.facility} • {record.date}
+                            </Text>
+                            {record.doctor ? (
+                              <Text style={[styles.dossierActionHint, isDarkMode && styles.dossierActionHintDark, { fontSize: 11, marginTop: 2 }]}>
+                                👨‍⚕️ {record.doctor}
                               </Text>
-                              <Text style={[{ fontSize: 12, color: "#64748B", marginTop: 2 }, isDarkMode && { color: "#94A3B8" }]}>
-                                {record.facility} • {record.date}
-                              </Text>
-                              {record.doctor ? (
-                                <Text style={[{ fontSize: 11, color: "#176B87", marginTop: 2, fontWeight: "600" }, isDarkMode && { color: "#38BDF8" }]}>
-                                  👨‍⚕️ {record.doctor}
-                                </Text>
-                              ) : null}
-                            </View>
+                            ) : null}
                           </View>
                           <View style={{ alignItems: "flex-end", gap: 6 }}>
                             <Badge
@@ -1585,11 +2009,11 @@ export function ProfileScreen() {
                               style={{
                                 paddingVertical: 4,
                                 paddingHorizontal: 8,
-                                borderRadius: 6,
+                                borderRadius: 8,
                                 backgroundColor: isDarkMode ? "#0F2942" : "#F0F9FF",
                               }}
                             >
-                              <Text style={{ fontSize: 11, fontWeight: "700", color: "#176B87" }}>
+                              <Text style={[styles.dossierActionHint, isDarkMode && styles.dossierActionHintDark, { fontSize: 11 }]}>
                                 {labels.viewHealthDetails || "Details →"}
                               </Text>
                             </TouchableOpacity>
@@ -1602,508 +2026,15 @@ export function ProfileScreen() {
               )}
             </View>
 
-
-            {/* Digital Citizen ID Card Preview (Located Bottom of Personal Info) */}
-            <View
-              style={[
-                styles.citizenIdCard,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                },
-              ]}
-            >
-              <View style={styles.citizenIdHeader}>
-                <View style={styles.idHeaderRow}>
-                  <Text style={styles.idRepublicText}>
-                    {labels.republicOfPhilippines}
-                  </Text>
-                  <Text style={styles.idCityText}>
-                    {labels.cityGovernmentOfCaloocan}
-                  </Text>
-                </View>
-                <Text style={styles.idCardTitle}>
-                  {labels.digitalCitizenResidentCard}
-                </Text>
-              </View>
-
-              <View style={[styles.idBodyRow, isDarkMode && { backgroundColor: "#1C2541" }]}>
-                <View style={styles.idPhotoBox}>
-                  <Text style={styles.idPhotoText}>
-                    {userProfile.initials || (isGuestMode ? "GR" : "...")}
-                  </Text>
-                  <View style={styles.idCheckBadge}>
-                    <IconSymbol
-                      name="checkmark.seal.fill"
-                      size={14}
-                      color="#16A34A"
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.idInfoCol}>
-                  <Text style={[styles.idLabel, isDarkMode && { color: "#94A3B8" }]}>{labels.fullNameCaps}</Text>
-                  <Text style={[styles.idValueName, isDarkMode && { color: "#F8FAFC" }]}>
-                    {userProfile.fullName || "Citizen Resident"}
-                  </Text>
-
-                  <Text style={[styles.idLabel, { marginTop: 4 }, isDarkMode && { color: "#94A3B8" }]}>
-                    {labels.citizenIdNoCaps}
-                  </Text>
-                  <Text style={styles.idValueHighlight}>
-                    {userProfile.citizenId || "Pending Generation"}
-                  </Text>
-
-                  <Text style={[styles.idLabel, { marginTop: 4 }, isDarkMode && { color: "#94A3B8" }]}>
-                    {labels.barangayResidenceCaps}
-                  </Text>
-                  <Text style={[styles.idValueSub, isDarkMode && { color: "#CBD5E1" }]}>
-                    {userProfile.barangay
-                      ? `${userProfile.barangay}, Caloocan City`
-                      : "Caloocan City Resident"}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Complete ID Action CTA */}
-              <View
-                style={[
-                  styles.idFooterBanner,
-                  isDarkMode && {
-                    backgroundColor: "#0F2942",
-                    borderColor: "#176B87",
-                  },
-                ]}
-              >
-                <View style={styles.idFooterTextStack}>
-                  <Text style={[styles.idFooterNoticeTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.needCompleteVerificationTitle}
-                  </Text>
-                  <Text style={[styles.idFooterNoticeSub, isDarkMode && { color: "#CBD5E1" }]}>
-                    {labels.needCompleteVerificationSub}
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={styles.finishIdBtn}
-                  onPress={() => router.push("/(tabs)/services" as any)}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.finishIdBtnText}>
-                    {labels.completeCitizenIdBtn}
-                  </Text>
-                  <IconSymbol name="chevron.right" size={14} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {/* TAB CONTENT: 2. SETTINGS & SECURITY */}
-        {activeTab === "settings" && (
-          <View style={styles.sectionStack}>
-            {/* App Appearance & Theme (Dark & Light Mode) */}
-            <View
-              style={[
-                styles.card,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.cardSectionTitle,
-                  isDarkMode && { color: "#F8FAFC" },
-                ]}
-              >
-                {labels.appearanceAndTheme}
-              </Text>
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingTextStack}>
-                  <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <IconSymbol
-                      name={isDarkMode ? "moon.stars.fill" : "sun.max.fill"}
-                      size={18}
-                      color={isDarkMode ? "#A855F7" : "#F59E0B"}
-                      style={{ marginRight: 8 }}
-                    />
-                    <Text
-                      style={[
-                        styles.settingLabel,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {isDarkMode ? labels.darkMode : labels.lightMode}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.settingSub,
-                      isDarkMode && { color: "#94A3B8" },
-                    ]}
-                  >
-                    {isDarkMode ? labels.darkModeSub : labels.lightModeSub}
-                  </Text>
-                </View>
-                <Switch
-                  value={isDarkMode}
-                  onValueChange={setIsDarkMode}
-                  trackColor={{
-                    false: isDarkMode ? "#334155" : "#CBD5E1",
-                    true: isDarkMode ? "#38BDF8" : "#176B87",
-                  }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-            </View>
-
-            {/* Account & Security */}
-            <View
-              style={[
-                styles.card,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.cardSectionTitle,
-                  isDarkMode && { color: "#F8FAFC" },
-                ]}
-              >
-                {labels.securityAndBiometrics}
-              </Text>
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingTextStack}>
-                  <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <IconSymbol
-                      name="fingerprint"
-                      size={18}
-                      color={isDarkMode ? "#38BDF8" : "#176B87"}
-                      style={{ marginRight: 8 }}
-                    />
-                    <Text
-                      style={[
-                        styles.settingLabel,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {labels.biometricSignIn}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.settingSub,
-                      isDarkMode && { color: "#94A3B8" },
-                    ]}
-                  >
-                    {labels.biometricSignInSub}
-                  </Text>
-                </View>
-                <Switch
-                  value={biometricsEnabled}
-                  onValueChange={setBiometricsEnabled}
-                  trackColor={{
-                    false: isDarkMode ? "#334155" : "#CBD5E1",
-                    true: isDarkMode ? "#38BDF8" : "#176B87",
-                  }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-
-              <View
-                style={[
-                  styles.infoDivider,
-                  isDarkMode && { backgroundColor: "#3A506B" },
-                ]}
-              />
-
-              <TouchableOpacity
-                style={styles.settingActionRow}
-                onPress={() => setIsChangePasswordModalVisible(true)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.settingLeftIcon}>
-                  <IconSymbol
-                    name="lock.fill"
-                    size={18}
-                    color={isDarkMode ? "#38BDF8" : "#176B87"}
-                  />
-                  <Text
-                    style={[
-                      styles.settingActionText,
-                      isDarkMode && { color: "#F8FAFC" },
-                    ]}
-                  >
-                    {labels.changeAccountPassword}
-                  </Text>
-                </View>
-                <IconSymbol
-                  name="chevron.right"
-                  size={18}
-                  color={isDarkMode ? "#64748B" : "#94A3B8"}
-                />
-              </TouchableOpacity>
-            </View>
-
-            {/* Notifications */}
-            <View
-              style={[
-                styles.card,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.cardSectionTitle,
-                  isDarkMode && { color: "#F8FAFC" },
-                ]}
-              >
-                {labels.notificationsAndAlerts}
-              </Text>
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingTextStack}>
-                  <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <IconSymbol
-                      name="bell.fill"
-                      size={18}
-                      color={isDarkMode ? "#38BDF8" : "#176B87"}
-                      style={{ marginRight: 8 }}
-                    />
-                    <Text
-                      style={[
-                        styles.settingLabel,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {labels.cityPushNotifications}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.settingSub,
-                      isDarkMode && { color: "#94A3B8" },
-                    ]}
-                  >
-                    {labels.cityPushNotificationsSub}
-                  </Text>
-                </View>
-                <Switch
-                  value={pushNotificationsEnabled}
-                  onValueChange={setPushNotificationsEnabled}
-                  trackColor={{
-                    false: isDarkMode ? "#334155" : "#CBD5E1",
-                    true: isDarkMode ? "#38BDF8" : "#176B87",
-                  }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-
-              <View
-                style={[
-                  styles.infoDivider,
-                  isDarkMode && { backgroundColor: "#3A506B" },
-                ]}
-              />
-
-              <View style={styles.settingRow}>
-                <View style={styles.settingTextStack}>
-                  <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <IconSymbol
-                      name="exclamationmark.triangle.fill"
-                      size={18}
-                      color="#EF4444"
-                      style={{ marginRight: 8 }}
-                    />
-                    <Text
-                      style={[
-                        styles.settingLabel,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      {labels.emergencySosBroadcasts}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.settingSub,
-                      isDarkMode && { color: "#94A3B8" },
-                    ]}
-                  >
-                    {labels.emergencySosBroadcastsSub}
-                  </Text>
-                </View>
-                <Switch
-                  value={sosAlertsEnabled}
-                  onValueChange={setSosAlertsEnabled}
-                  trackColor={{
-                    false: isDarkMode ? "#334155" : "#CBD5E1",
-                    true: "#DC2626",
-                  }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-            </View>
-
-            {/* App Info & Legal */}
-            <View
-              style={[
-                styles.card,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.cardSectionTitle,
-                  isDarkMode && { color: "#F8FAFC" },
-                ]}
-              >
-                {labels.supportAboutTitle}
-              </Text>
-
-              <TouchableOpacity
-                style={styles.settingActionRow}
-                onPress={() =>
-                  Alert.alert(
-                    "City Hall Support Hotline",
-                    "Connecting to Caloocan City Citizen Desk: (02) 8888-CALOOCAN",
-                  )
-                }
-                activeOpacity={0.7}
-              >
-                <View style={styles.settingLeftIcon}>
-                  <IconSymbol
-                    name="help.circle.fill"
-                    size={18}
-                    color={isDarkMode ? "#38BDF8" : "#176B87"}
-                  />
-                  <Text
-                    style={[
-                      styles.settingActionText,
-                      isDarkMode && { color: "#F8FAFC" },
-                    ]}
-                  >
-                    City Hall Citizen Help Desk
-                  </Text>
-                </View>
-                <IconSymbol
-                  name="chevron.right"
-                  size={18}
-                  color={isDarkMode ? "#64748B" : "#94A3B8"}
-                />
-              </TouchableOpacity>
-
-              <View
-                style={[
-                  styles.infoDivider,
-                  isDarkMode && { backgroundColor: "#3A506B" },
-                ]}
-              />
-
-              <TouchableOpacity
-                style={styles.settingActionRow}
-                onPress={() => {
-                  setHasScrolledToEnd(false);
-                  setIsPrivacyPolicyModalVisible(true);
-                }}
-                activeOpacity={0.7}
-              >
-                <View style={styles.settingLeftIcon}>
-                  <IconSymbol
-                    name="shield.fill"
-                    size={18}
-                    color={isDarkMode ? "#38BDF8" : "#64748B"}
-                  />
-                  <Text
-                    style={[
-                      styles.settingActionText,
-                      isDarkMode && { color: "#F8FAFC" },
-                    ]}
-                  >
-                    {labels.privacyPolicy}
-                  </Text>
-                </View>
-                <IconSymbol name="chevron.right" size={18} color="#94A3B8" />
-              </TouchableOpacity>
-
-              <View
-                style={[
-                  styles.infoDivider,
-                  isDarkMode && { backgroundColor: "#3A506B" },
-                ]}
-              />
-
-              {/* Language Preference Row */}
-              <TouchableOpacity
-                style={styles.settingActionRow}
-                onPress={() => setIsLanguageModalVisible(true)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.settingLeftIcon}>
-                  <IconSymbol
-                    name="globe"
-                    size={18}
-                    color={isDarkMode ? "#38BDF8" : "#64748B"}
-                  />
-                  <Text
-                    style={[
-                      styles.settingActionText,
-                      isDarkMode && { color: "#F8FAFC" },
-                    ]}
-                  >
-                    {labels.appLanguage}
-                  </Text>
-                </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <Text style={{ fontSize: 13, color: isDarkMode ? "#38BDF8" : "#176B87", fontWeight: "600" }}>
-                    {language === "en" ? labels.englishLabel : labels.tagalogLabel}
-                  </Text>
-                  <IconSymbol name="chevron.right" size={18} color="#94A3B8" />
-                </View>
-              </TouchableOpacity>
-
-              <View
-                style={[
-                  styles.infoDivider,
-                  isDarkMode && { backgroundColor: "#3A506B" },
-                ]}
-              />
-
-              <View style={styles.versionRow}>
-                <Text
-                  style={[
-                    styles.versionLabel,
-                    isDarkMode && { color: "#94A3B8" },
-                  ]}
-                >
-                  Civentral Citizen App
-                </Text>
-                <Text
-                  style={[
-                    styles.versionValue,
-                    isDarkMode && { color: "#F8FAFC" },
-                  ]}
-                >
-                  v2.4.1 (Build 2026)
-                </Text>
-              </View>
-            </View>
-
             {/* Sign Out / Exit Guest Mode Button */}
             <TouchableOpacity
-              style={[styles.signOutBtn, isDarkMode && { backgroundColor: "#451A1A", borderColor: "#7F1D1D" }]}
+              style={[
+                styles.signOutBtn,
+                isDarkMode && {
+                  backgroundColor: "#451A1A",
+                  borderColor: "#7F1D1D",
+                },
+              ]}
               onPress={handleSignOut}
               activeOpacity={0.85}
             >
@@ -2119,104 +2050,25 @@ export function ProfileScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-        )}
       </ScrollView>
 
-      {/* MODAL 1: QR CODE FULLSCREEN */}
-      <Modal
+      {/* MODAL 1: OFFICIAL DIGITAL CITIZEN ID & QR PASS */}
+      <CitizenQrModal
         visible={isQrModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsQrModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View
-            style={[
-              styles.qrModalContainer,
-              isDarkMode && {
-                backgroundColor: "#1C2541",
-                borderColor: "#3A506B",
-                borderWidth: 1,
-              },
-            ]}
-          >
-            <View style={styles.qrModalHeader}>
-              <Text
-                style={[
-                  styles.qrModalTitle,
-                  isDarkMode && { color: "#F8FAFC" },
-                ]}
-              >
-                Civentral Resident Pass
-              </Text>
-              <TouchableOpacity
-                onPress={() => setIsQrModalVisible(false)}
-                activeOpacity={0.7}
-                style={[
-                  styles.closeBtn,
-                  isDarkMode && { backgroundColor: "#0B132B" },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.closeBtnText,
-                    isDarkMode && { color: "#F8FAFC" },
-                  ]}
-                >
-                  ✕
-                </Text>
-              </TouchableOpacity>
-            </View>
+        onClose={() => setIsQrModalVisible(false)}
+        isCitizenApproved={isCitizenApproved}
+        isGuestMode={isGuestMode}
+        effectiveCitizenIdNumber={effectiveCitizenIdNumber}
+        verificationData={verificationData}
+        userProfile={userProfile}
+        isDarkMode={isDarkMode}
+      />
 
-            <View
-              style={[
-                styles.qrCodeBox,
-                isDarkMode && {
-                  backgroundColor: "#FFFFFF",
-                  padding: 12,
-                  borderRadius: 16,
-                },
-              ]}
-            >
-              <IconSymbol name="qrcode" size={180} color="#0F172A" />
-            </View>
-
-            <Text
-              style={[styles.qrCitizenName, isDarkMode && { color: "#F8FAFC" }]}
-            >
-              {userProfile.fullName || "Citizen Resident"}
-            </Text>
-            <Text
-              style={[styles.qrCitizenId, isDarkMode && { color: "#38BDF8" }]}
-            >
-              {userProfile.citizenId || "CITIZEN-PASS"}
-            </Text>
-            <Badge
-              label={
-                isGuestMode
-                  ? "GUEST PASS • CALOOCAN CITY"
-                  : "ACTIVE RESIDENT • CALOOCAN CITY"
-              }
-              variant={isGuestMode ? "neutral" : "success"}
-            />
-
-            <Text
-              style={[styles.qrInstruction, isDarkMode && { color: "#CBD5E1" }]}
-            >
-              Scan this QR code at City Hall entry points, Barangay Health
-              Centers, or Civic Service counters.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.qrCloseActionBtn}
-              onPress={() => setIsQrModalVisible(false)}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.qrCloseActionText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <AuthGateModal
+        visible={isAuthGateVisible}
+        onClose={() => setIsAuthGateVisible(false)}
+        title="Sign In Required"
+      />
 
       {/* MODAL: LOGOUT CONFIRMATION */}
       <Modal
@@ -2990,970 +2842,6 @@ export function ProfileScreen() {
         </View>
       </Modal>
 
-      {/* MODAL 3: CHANGE PASSWORD */}
-      <Modal
-        visible={isChangePasswordModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsChangePasswordModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.keyboardAvoidOverlay}
-        >
-          <View style={styles.modalOverlay}>
-            <View
-              style={[
-                styles.changePasswordModalContainer,
-                isDarkMode && {
-                  backgroundColor: "#1C2541",
-                  borderColor: "#3A506B",
-                  borderWidth: 1,
-                },
-              ]}
-            >
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={styles.changePasswordScrollContent}
-              >
-                <Text
-                  style={[
-                    styles.modalHeaderTitle,
-                    isDarkMode && { color: "#F8FAFC" },
-                  ]}
-                >
-                  Change Account Password
-                </Text>
-                <Text
-                  style={[
-                    styles.modalHeaderSub,
-                    isDarkMode && { color: "#CBD5E1" },
-                  ]}
-                >
-                  Protect your citizen account by setting a new strong password.
-                </Text>
-
-                {/* Current Password Field */}
-                <Text
-                  style={[
-                    styles.inputLabel,
-                    isDarkMode && { color: "#CBD5E1" },
-                  ]}
-                >
-                  Current Password
-                </Text>
-                <View
-                  style={[
-                    styles.passwordWrapper,
-                    isDarkMode && {
-                      backgroundColor: "#0F172A",
-                      borderColor: "#3A506B",
-                    },
-                  ]}
-                >
-                  <TextInput
-                    style={[
-                      styles.passwordInput,
-                      isDarkMode && { color: "#F8FAFC" },
-                    ]}
-                    placeholder="Enter current password"
-                    placeholderTextColor={isDarkMode ? "#64748B" : "#94A3B8"}
-                    value={currentPassword}
-                    onChangeText={(text) => {
-                      setCurrentPassword(text);
-                      if (changePasswordErrorMessage)
-                        setChangePasswordErrorMessage(null);
-                    }}
-                    secureTextEntry={!isCurrentPasswordVisible}
-                    autoCapitalize="none"
-                  />
-                  <TouchableOpacity
-                    style={styles.eyeIconBtn}
-                    onPress={() => setIsCurrentPasswordVisible((prev) => !prev)}
-                    activeOpacity={0.7}
-                  >
-                    <IconSymbol
-                      name={
-                        isCurrentPasswordVisible ? "eye.slash.fill" : "eye.fill"
-                      }
-                      size={18}
-                      color={isDarkMode ? "#94A3B8" : "#64748B"}
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                {/* New Password Field */}
-                <Text
-                  style={[
-                    styles.inputLabel,
-                    { marginTop: 12 },
-                    isDarkMode && { color: "#CBD5E1" },
-                  ]}
-                >
-                  New Password
-                </Text>
-                <View
-                  style={[
-                    styles.passwordWrapper,
-                    isDarkMode && {
-                      backgroundColor: "#0F172A",
-                      borderColor: "#3A506B",
-                    },
-                  ]}
-                >
-                  <TextInput
-                    style={[
-                      styles.passwordInput,
-                      isDarkMode && { color: "#F8FAFC" },
-                    ]}
-                    placeholder="Enter new password"
-                    placeholderTextColor={isDarkMode ? "#64748B" : "#94A3B8"}
-                    value={newPassword}
-                    onChangeText={(text) => {
-                      setNewPassword(text);
-                      if (changePasswordErrorMessage)
-                        setChangePasswordErrorMessage(null);
-                    }}
-                    secureTextEntry={!isNewPasswordVisible}
-                    autoCapitalize="none"
-                  />
-                  <TouchableOpacity
-                    style={styles.eyeIconBtn}
-                    onPress={() => setIsNewPasswordVisible((prev) => !prev)}
-                    activeOpacity={0.7}
-                  >
-                    <IconSymbol
-                      name={
-                        isNewPasswordVisible ? "eye.slash.fill" : "eye.fill"
-                      }
-                      size={18}
-                      color={isDarkMode ? "#94A3B8" : "#64748B"}
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                {/* REAL-TIME PASSWORD STRENGTH METER */}
-                {newPassword.length > 0 && (
-                  <View
-                    style={[
-                      styles.strengthMeterContainer,
-                      isDarkMode && {
-                        backgroundColor: "#0F172A",
-                        borderColor: "#3A506B",
-                      },
-                    ]}
-                  >
-                    {/* 3 Color Bars */}
-                    <View style={styles.strengthBarRow}>
-                      <View
-                        style={[
-                          styles.strengthBar,
-                          newStrengthLevel === "weak" && styles.barWeak,
-                          newStrengthLevel === "medium" && styles.barMedium,
-                          newStrengthLevel === "strong" && styles.barStrong,
-                        ]}
-                      />
-                      <View
-                        style={[
-                          styles.strengthBar,
-                          newStrengthLevel === "medium" && styles.barMedium,
-                          newStrengthLevel === "strong" && styles.barStrong,
-                        ]}
-                      />
-                      <View
-                        style={[
-                          styles.strengthBar,
-                          newStrengthLevel === "strong" && styles.barStrong,
-                        ]}
-                      />
-                    </View>
-
-                    {/* Strength Label & Status */}
-                    <View style={styles.strengthLabelRow}>
-                      <Text
-                        style={[
-                          styles.strengthPromptText,
-                          isDarkMode && { color: "#94A3B8" },
-                        ]}
-                      >
-                        Password Strength:
-                      </Text>
-                      <Text
-                        style={[
-                          styles.strengthText,
-                          newStrengthLevel === "weak" && styles.textWeak,
-                          newStrengthLevel === "medium" && styles.textMedium,
-                          newStrengthLevel === "strong" && styles.textStrong,
-                        ]}
-                      >
-                        {newStrengthLevel.toUpperCase()}
-                      </Text>
-                    </View>
-
-                    {/* Password Criteria Checklist */}
-                    <View style={styles.checklistContainer}>
-                      <View style={styles.checkItem}>
-                        <IconSymbol
-                          name={
-                            newHasMinLength
-                              ? "checkmark.seal.fill"
-                              : "chevron.right"
-                          }
-                          size={14}
-                          color={newHasMinLength ? "#10B981" : "#94A3B8"}
-                        />
-                        <Text
-                          style={[
-                            styles.checkText,
-                            isDarkMode && { color: "#94A3B8" },
-                            newHasMinLength && styles.checkTextActive,
-                          ]}
-                        >
-                          At least 8 characters
-                        </Text>
-                      </View>
-
-                      <View style={styles.checkItem}>
-                        <IconSymbol
-                          name={
-                            newHasUpper && newHasLower
-                              ? "checkmark.seal.fill"
-                              : "chevron.right"
-                          }
-                          size={14}
-                          color={
-                            newHasUpper && newHasLower ? "#10B981" : "#94A3B8"
-                          }
-                        />
-                        <Text
-                          style={[
-                            styles.checkText,
-                            isDarkMode && { color: "#94A3B8" },
-                            newHasUpper &&
-                              newHasLower &&
-                              styles.checkTextActive,
-                          ]}
-                        >
-                          Uppercase & lowercase letters
-                        </Text>
-                      </View>
-
-                      <View style={styles.checkItem}>
-                        <IconSymbol
-                          name={
-                            newHasNumber
-                              ? "checkmark.seal.fill"
-                              : "chevron.right"
-                          }
-                          size={14}
-                          color={newHasNumber ? "#10B981" : "#94A3B8"}
-                        />
-                        <Text
-                          style={[
-                            styles.checkText,
-                            isDarkMode && { color: "#94A3B8" },
-                            newHasNumber && styles.checkTextActive,
-                          ]}
-                        >
-                          At least 1 number (0-9)
-                        </Text>
-                      </View>
-
-                      <View style={styles.checkItem}>
-                        <IconSymbol
-                          name={
-                            newHasSymbol
-                              ? "checkmark.seal.fill"
-                              : "chevron.right"
-                          }
-                          size={14}
-                          color={newHasSymbol ? "#10B981" : "#94A3B8"}
-                        />
-                        <Text
-                          style={[
-                            styles.checkText,
-                            isDarkMode && { color: "#94A3B8" },
-                            newHasSymbol && styles.checkTextActive,
-                          ]}
-                        >
-                          At least 1 special symbol (!@#$%^&*)
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                )}
-
-                {/* Confirm New Password Field */}
-                <Text
-                  style={[
-                    styles.inputLabel,
-                    { marginTop: 12 },
-                    isDarkMode && { color: "#CBD5E1" },
-                  ]}
-                >
-                  Confirm New Password
-                </Text>
-                <View
-                  style={[
-                    styles.passwordWrapper,
-                    isDarkMode && {
-                      backgroundColor: "#0F172A",
-                      borderColor: "#3A506B",
-                    },
-                  ]}
-                >
-                  <TextInput
-                    style={[
-                      styles.passwordInput,
-                      isDarkMode && { color: "#F8FAFC" },
-                    ]}
-                    placeholder="Confirm new password"
-                    placeholderTextColor={isDarkMode ? "#64748B" : "#94A3B8"}
-                    value={confirmNewPassword}
-                    onChangeText={(text) => {
-                      setConfirmNewPassword(text);
-                      if (changePasswordErrorMessage)
-                        setChangePasswordErrorMessage(null);
-                    }}
-                    secureTextEntry={!isConfirmNewPasswordVisible}
-                    autoCapitalize="none"
-                  />
-                  <TouchableOpacity
-                    style={styles.eyeIconBtn}
-                    onPress={() =>
-                      setIsConfirmNewPasswordVisible((prev) => !prev)
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <IconSymbol
-                      name={
-                        isConfirmNewPasswordVisible
-                          ? "eye.slash.fill"
-                          : "eye.fill"
-                      }
-                      size={18}
-                      color={isDarkMode ? "#94A3B8" : "#64748B"}
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                {/* Error Message */}
-                {changePasswordErrorMessage ? (
-                  <Text style={styles.changePasswordErrorText}>
-                    {changePasswordErrorMessage}
-                  </Text>
-                ) : null}
-
-                {/* Modal Actions */}
-                <View style={[styles.modalActionsRow, { marginTop: 16 }]}>
-                  <TouchableOpacity
-                    style={[
-                      styles.modalCancelBtn,
-                      isDarkMode && { backgroundColor: "#334155" },
-                    ]}
-                    onPress={() => {
-                      setCurrentPassword("");
-                      setNewPassword("");
-                      setConfirmNewPassword("");
-                      setChangePasswordErrorMessage(null);
-                      setIsChangePasswordModalVisible(false);
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        styles.modalCancelText,
-                        isDarkMode && { color: "#F8FAFC" },
-                      ]}
-                    >
-                      Cancel
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.modalSaveBtn,
-                      (isChangingPassword ||
-                        newStrengthLevel !== "strong" ||
-                        newPassword !== confirmNewPassword) &&
-                        styles.modalSaveBtnDisabled,
-                    ]}
-                    onPress={handleChangePassword}
-                    disabled={
-                      isChangingPassword ||
-                      newStrengthLevel !== "strong" ||
-                      newPassword !== confirmNewPassword
-                    }
-                    activeOpacity={0.85}
-                  >
-                    {isChangingPassword ? (
-                      <ActivityIndicator color="#FFFFFF" size="small" />
-                    ) : (
-                      <Text style={styles.modalSaveText}>Update Password</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* MODAL 4: SUCCESS TOAST POPUP */}
-      <Modal
-        visible={isSuccessToastVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsSuccessToastVisible(false)}
-      >
-        <View style={styles.successToastOverlay}>
-          <View style={[styles.successToastCard, isDarkMode && { backgroundColor: "#1C2541", borderColor: "#3A506B", borderWidth: 1 }]}>
-            <View style={styles.successToastCheckCircle}>
-              <IconSymbol
-                name="checkmark.seal.fill"
-                size={38}
-                color="#FFFFFF"
-              />
-            </View>
-            <Text style={[styles.successToastTitle, isDarkMode && { color: "#F8FAFC" }]}>Password Updated</Text>
-            <Text style={[styles.successToastSub, isDarkMode && { color: "#CBD5E1" }]}>
-              Your account password has been changed successfully.
-            </Text>
-          </View>
-        </View>
-      </Modal>
-
-      {/* MODAL 5: LOGOUT LOADING OVERLAY */}
-      <Modal visible={isLoggingOut} transparent animationType="fade">
-        <View style={styles.logoutLoadingOverlay}>
-          <View
-            style={[
-              styles.logoutLoadingCard,
-              isDarkMode && {
-                backgroundColor: "#1C2541",
-                borderColor: "#3A506B",
-                borderWidth: 1,
-              },
-            ]}
-          >
-            <ActivityIndicator size="large" color="#176B87" />
-            <Text
-              style={[
-                styles.logoutLoadingText,
-                isDarkMode && { color: "#F8FAFC" },
-              ]}
-            >
-              Signing out safely...
-            </Text>
-            <Text
-              style={[
-                styles.logoutLoadingSub,
-                isDarkMode && { color: "#CBD5E1" },
-              ]}
-            >
-              Clearing your active session
-            </Text>
-          </View>
-        </View>
-      </Modal>
-
-      {/* MODAL 6: PRIVACY & DATA PROTECTION POLICY */}
-      <Modal
-        visible={isPrivacyPolicyModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsPrivacyPolicyModalVisible(false)}
-      >
-        <View style={privacyStyles.overlay}>
-          <View
-            style={[
-              privacyStyles.container,
-              isDarkMode && { backgroundColor: "#1C2541", borderColor: "#3A506B", borderWidth: 1 },
-            ]}
-          >
-            {/* ── Header ── */}
-            <View style={privacyStyles.header}>
-              <View style={privacyStyles.headerLeft}>
-                <View style={privacyStyles.headerIconRing}>
-                  <IconSymbol name="shield.fill" size={18} color="#FFFFFF" />
-                </View>
-                <View>
-                  <Text style={privacyStyles.headerTitle}>{labels.privacyPolicyTitle}</Text>
-                  <Text style={privacyStyles.headerSub}>{labels.privacyPolicyLaw}</Text>
-                </View>
-              </View>
-              <TouchableOpacity
-                onPress={() => setIsPrivacyPolicyModalVisible(false)}
-                activeOpacity={0.7}
-                style={privacyStyles.headerCloseBtn}
-              >
-                <Text style={privacyStyles.headerCloseBtnText}>✕</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* ── Scroll Reminder Banner ── */}
-            {!hasScrolledToEnd ? (
-              <View style={privacyStyles.scrollReminderBanner}>
-                <Text style={privacyStyles.scrollReminderIcon}>⬇</Text>
-                <Text style={privacyStyles.scrollReminderText}>
-                  {labels.scrollBannerText}
-                </Text>
-              </View>
-            ) : (
-              <View style={privacyStyles.scrollCompleteBanner}>
-                <Text style={privacyStyles.scrollCompleteIcon}>✓</Text>
-                <Text style={privacyStyles.scrollCompleteText}>{labels.scrollCompleteText}</Text>
-              </View>
-            )}
-
-            {/* ── Scrollable Policy Body ── */}
-            <ScrollView
-              style={privacyStyles.scrollBody}
-              contentContainerStyle={privacyStyles.scrollContent}
-              showsVerticalScrollIndicator={true}
-              onScroll={(e) => {
-                const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
-                const isEnd = layoutMeasurement.height + contentOffset.y >= contentSize.height - 30;
-                if (isEnd && !hasScrolledToEnd) setHasScrolledToEnd(true);
-              }}
-              scrollEventThrottle={16}
-            >
-              {/* ── Intro Card ── */}
-              <View
-                style={[
-                  privacyStyles.introCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <Text style={[privacyStyles.introTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                  {labels.introTitle}
-                </Text>
-                <Text style={[privacyStyles.introSub, isDarkMode && { color: "#94A3B8" }]}>
-                  {labels.introSub}
-                </Text>
-              </View>
-
-              {/* ── Section 1: Personal Data Protection ── */}
-              <View
-                style={[
-                  privacyStyles.sectionCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <View style={privacyStyles.sectionHeader}>
-                  <View style={privacyStyles.sectionNumberBadge}>
-                    <Text style={privacyStyles.sectionNumber}>1</Text>
-                  </View>
-                  <Text style={[privacyStyles.sectionTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.sec1Title}
-                  </Text>
-                </View>
-                <Text style={[privacyStyles.sectionSummary, isDarkMode && { color: "#CBD5E1" }]}>
-                  {labels.sec1Summary}
-                </Text>
-                {[
-                  labels.sec1Bullet1,
-                  labels.sec1Bullet2,
-                  labels.sec1Bullet3,
-                ].map((item, i) => (
-                  <View key={i} style={privacyStyles.bulletRow}>
-                    <Text style={[privacyStyles.bullet, isDarkMode && { color: "#94A3B8" }]}>•</Text>
-                    <Text style={[privacyStyles.bulletText, isDarkMode && { color: "#94A3B8" }]}>{item}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* ── Section 2: Consent Management ── */}
-              <View
-                style={[
-                  privacyStyles.sectionCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <View style={privacyStyles.sectionHeader}>
-                  <View style={privacyStyles.sectionNumberBadge}>
-                    <Text style={privacyStyles.sectionNumber}>2</Text>
-                  </View>
-                  <Text style={[privacyStyles.sectionTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.sec2Title}
-                  </Text>
-                </View>
-                <Text style={[privacyStyles.sectionSummary, isDarkMode && { color: "#CBD5E1" }]}>
-                  {labels.sec2Summary}
-                </Text>
-                {[
-                  labels.sec2Bullet1,
-                  labels.sec2Bullet2,
-                  labels.sec2Bullet3,
-                ].map((item, i) => (
-                  <View key={i} style={privacyStyles.bulletRow}>
-                    <Text style={[privacyStyles.bullet, isDarkMode && { color: "#94A3B8" }]}>•</Text>
-                    <Text style={[privacyStyles.bulletText, isDarkMode && { color: "#94A3B8" }]}>{item}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* ── Section 3: Right to Delete Data ── */}
-              <View
-                style={[
-                  privacyStyles.sectionCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <View style={privacyStyles.sectionHeader}>
-                  <View style={privacyStyles.sectionNumberBadge}>
-                    <Text style={privacyStyles.sectionNumber}>3</Text>
-                  </View>
-                  <Text style={[privacyStyles.sectionTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.sec3Title}
-                  </Text>
-                </View>
-                <Text style={[privacyStyles.sectionSummary, isDarkMode && { color: "#CBD5E1" }]}>
-                  {labels.sec3Summary}
-                </Text>
-                {[
-                  labels.sec3Bullet1,
-                  labels.sec3Bullet2,
-                  labels.sec3Bullet3,
-                ].map((item, i) => (
-                  <View key={i} style={privacyStyles.bulletRow}>
-                    <Text style={[privacyStyles.bullet, isDarkMode && { color: "#94A3B8" }]}>•</Text>
-                    <Text style={[privacyStyles.bulletText, isDarkMode && { color: "#94A3B8" }]}>{item}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* ── Section 4: Data Breach Reporting ── */}
-              <View
-                style={[
-                  privacyStyles.sectionCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <View style={privacyStyles.sectionHeader}>
-                  <View style={privacyStyles.sectionNumberBadge}>
-                    <Text style={privacyStyles.sectionNumber}>4</Text>
-                  </View>
-                  <Text style={[privacyStyles.sectionTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.sec4Title}
-                  </Text>
-                </View>
-                <Text style={[privacyStyles.sectionSummary, isDarkMode && { color: "#CBD5E1" }]}>
-                  {labels.sec4Summary}
-                </Text>
-                {[
-                  labels.sec4Bullet1,
-                  labels.sec4Bullet2,
-                  labels.sec4Bullet3,
-                ].map((item, i) => (
-                  <View key={i} style={privacyStyles.bulletRow}>
-                    <Text style={[privacyStyles.bullet, isDarkMode && { color: "#94A3B8" }]}>•</Text>
-                    <Text style={[privacyStyles.bulletText, isDarkMode && { color: "#94A3B8" }]}>{item}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* ── Section 5: System Access & Accountability ── */}
-              <View
-                style={[
-                  privacyStyles.sectionCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <View style={privacyStyles.sectionHeader}>
-                  <View style={privacyStyles.sectionNumberBadge}>
-                    <Text style={privacyStyles.sectionNumber}>5</Text>
-                  </View>
-                  <Text style={[privacyStyles.sectionTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.sec5Title}
-                  </Text>
-                </View>
-                <Text style={[privacyStyles.sectionSummary, isDarkMode && { color: "#CBD5E1" }]}>
-                  {labels.sec5Summary}
-                </Text>
-                {[
-                  labels.sec5Bullet1,
-                  labels.sec5Bullet2,
-                  labels.sec5Bullet3,
-                ].map((item, i) => (
-                  <View key={i} style={privacyStyles.bulletRow}>
-                    <Text style={[privacyStyles.bullet, isDarkMode && { color: "#94A3B8" }]}>•</Text>
-                    <Text style={[privacyStyles.bulletText, isDarkMode && { color: "#94A3B8" }]}>{item}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* ── Section 6: Cookies & Local Storage Policy ── */}
-              <View
-                style={[
-                  privacyStyles.sectionCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <View style={privacyStyles.sectionHeader}>
-                  <View style={privacyStyles.sectionNumberBadge}>
-                    <Text style={privacyStyles.sectionNumber}>6</Text>
-                  </View>
-                  <Text style={[privacyStyles.sectionTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.sec6Title}
-                  </Text>
-                </View>
-                <Text style={[privacyStyles.sectionSummary, isDarkMode && { color: "#CBD5E1" }]}>
-                  {labels.sec6Summary}
-                </Text>
-                {[
-                  labels.sec6Bullet1,
-                  labels.sec6Bullet2,
-                  labels.sec6Bullet3,
-                ].map((item, i) => (
-                  <View key={i} style={privacyStyles.bulletRow}>
-                    <Text style={[privacyStyles.bullet, isDarkMode && { color: "#94A3B8" }]}>•</Text>
-                    <Text style={[privacyStyles.bulletText, isDarkMode && { color: "#94A3B8" }]}>{item}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* ── Section 7: Third-Party Service Providers & Notices ── */}
-              <View
-                style={[
-                  privacyStyles.sectionCard,
-                  isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" },
-                ]}
-              >
-                <View style={privacyStyles.sectionHeader}>
-                  <View style={privacyStyles.sectionNumberBadge}>
-                    <Text style={privacyStyles.sectionNumber}>7</Text>
-                  </View>
-                  <Text style={[privacyStyles.sectionTitle, isDarkMode && { color: "#F8FAFC" }]}>
-                    {labels.sec7Title}
-                  </Text>
-                </View>
-                <Text style={[privacyStyles.sectionSummary, isDarkMode && { color: "#CBD5E1" }]}>
-                  {labels.sec7Summary}
-                </Text>
-                {[
-                  labels.sec7Bullet1,
-                  labels.sec7Bullet2,
-                  labels.sec7Bullet3,
-                ].map((item, i) => (
-                  <View key={i} style={privacyStyles.bulletRow}>
-                    <Text style={[privacyStyles.bullet, isDarkMode && { color: "#94A3B8" }]}>•</Text>
-                    <Text style={[privacyStyles.bulletText, isDarkMode && { color: "#94A3B8" }]}>{item}</Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* ── Employee Acknowledgment Card (shown after scrolling) ── */}
-              {hasScrolledToEnd && (
-                <View style={privacyStyles.acknowledgmentCard}>
-                  <View style={privacyStyles.acknowledgmentIconRow}>
-                    <View style={privacyStyles.acknowledgmentIconCircle}>
-                      <Text style={privacyStyles.acknowledgmentCheckIcon}>✓</Text>
-                    </View>
-                    <Text style={privacyStyles.acknowledgmentTitle}>{labels.acknowledgmentTitle}</Text>
-                  </View>
-                  <Text style={privacyStyles.acknowledgmentBody}>
-                    {labels.acknowledgmentBody}
-                  </Text>
-                </View>
-              )}
-            </ScrollView>
-
-            {/* ── Footer Actions ── */}
-            <View
-              style={[
-                privacyStyles.footer,
-                isDarkMode && { borderTopColor: "#3A506B" },
-              ]}
-            >
-              <TouchableOpacity
-                onPress={() => setIsPrivacyPolicyModalVisible(false)}
-                activeOpacity={0.7}
-                style={privacyStyles.footerCancelBtn}
-              >
-                <Text style={[privacyStyles.footerCancelText, isDarkMode && { color: "#94A3B8" }]}>{labels.cancelText}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  privacyStyles.footerAgreeBtn,
-                  !hasScrolledToEnd && privacyStyles.footerAgreeBtnDisabled,
-                ]}
-                disabled={!hasScrolledToEnd}
-                onPress={() => {
-                  setHasAgreedToPolicy(true);
-                  setIsPrivacyPolicyModalVisible(false);
-                  Alert.alert(
-                    labels.agreedAlertTitle,
-                    labels.agreedAlertBody,
-                  );
-                }}
-                activeOpacity={0.88}
-              >
-                <IconSymbol
-                  name="checkmark.seal.fill"
-                  size={16}
-                  color={hasScrolledToEnd ? "#FFFFFF" : "#94A3B8"}
-                />
-                <Text
-                  style={[
-                    privacyStyles.footerAgreeBtnText,
-                    !hasScrolledToEnd && { color: "#94A3B8" },
-                  ]}
-                >
-                  {hasScrolledToEnd ? labels.agreeBtnText : labels.scrollReminderBtnText}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* MODAL 7: LANGUAGE PREFERENCE / WIKA */}
-      <Modal
-        visible={isLanguageModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsLanguageModalVisible(false)}
-      >
-        <View style={privacyStyles.overlay}>
-          <View
-            style={[
-              privacyStyles.container,
-              { maxHeight: "65%" },
-              isDarkMode && { backgroundColor: "#1C2541", borderColor: "#3A506B", borderWidth: 1 },
-            ]}
-          >
-            {/* Header */}
-            <View style={privacyStyles.header}>
-              <View style={privacyStyles.headerLeft}>
-                <View style={privacyStyles.headerIconRing}>
-                  <IconSymbol name="globe" size={18} color="#FFFFFF" />
-                </View>
-                <View>
-                  <Text style={privacyStyles.headerTitle}>App Language / Wika</Text>
-                  <Text style={privacyStyles.headerSub}>Select your preferred display language</Text>
-                </View>
-              </View>
-              <TouchableOpacity
-                onPress={() => setIsLanguageModalVisible(false)}
-                activeOpacity={0.7}
-                style={privacyStyles.headerCloseBtn}
-              >
-                <Text style={privacyStyles.headerCloseBtnText}>✕</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Language Options */}
-            <View style={{ padding: 20, gap: 14 }}>
-              {/* Option 1: English */}
-              <TouchableOpacity
-                style={[
-                  languageStyles.optionCard,
-                  selectedLanguage === "en" && languageStyles.optionCardSelected,
-                  isDarkMode && {
-                    backgroundColor: selectedLanguage === "en" ? "#1E293B" : "#0F172A",
-                    borderColor: selectedLanguage === "en" ? "#38BDF8" : "#3A506B",
-                  },
-                ]}
-                onPress={() => setSelectedLanguage("en")}
-                activeOpacity={0.8}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                  <View style={languageStyles.flagBadge}>
-                    <Text style={languageStyles.flagText}>🇺🇸</Text>
-                  </View>
-                  <View>
-                    <Text style={[languageStyles.label, isDarkMode && { color: "#F8FAFC" }]}>English</Text>
-                    <Text style={[languageStyles.sublabel, isDarkMode && { color: "#94A3B8" }]}>Standard English interface</Text>
-                  </View>
-                </View>
-                <View
-                  style={[
-                    languageStyles.radioOuter,
-                    selectedLanguage === "en" && languageStyles.radioOuterSelected,
-                    isDarkMode && selectedLanguage === "en" && { borderColor: "#38BDF8" },
-                  ]}
-                >
-                  {selectedLanguage === "en" && (
-                    <View style={[languageStyles.radioInner, isDarkMode && { backgroundColor: "#38BDF8" }]} />
-                  )}
-                </View>
-              </TouchableOpacity>
-
-              {/* Option 2: Tagalog */}
-              <TouchableOpacity
-                style={[
-                  languageStyles.optionCard,
-                  selectedLanguage === "tl" && languageStyles.optionCardSelected,
-                  isDarkMode && {
-                    backgroundColor: selectedLanguage === "tl" ? "#1E293B" : "#0F172A",
-                    borderColor: selectedLanguage === "tl" ? "#38BDF8" : "#3A506B",
-                  },
-                ]}
-                onPress={() => setSelectedLanguage("tl")}
-                activeOpacity={0.8}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                  <View style={languageStyles.flagBadge}>
-                    <Text style={languageStyles.flagText}>🇵🇭</Text>
-                  </View>
-                  <View>
-                    <Text style={[languageStyles.label, isDarkMode && { color: "#F8FAFC" }]}>Tagalog (Filipino)</Text>
-                    <Text style={[languageStyles.sublabel, isDarkMode && { color: "#94A3B8" }]}>Wikang Filipino sa UI</Text>
-                  </View>
-                </View>
-                <View
-                  style={[
-                    languageStyles.radioOuter,
-                    selectedLanguage === "tl" && languageStyles.radioOuterSelected,
-                    isDarkMode && selectedLanguage === "tl" && { borderColor: "#38BDF8" },
-                  ]}
-                >
-                  {selectedLanguage === "tl" && (
-                    <View style={[languageStyles.radioInner, isDarkMode && { backgroundColor: "#38BDF8" }]} />
-                  )}
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            {/* Footer */}
-            <View
-              style={[
-                privacyStyles.footer,
-                isDarkMode && { borderTopColor: "#3A506B" },
-              ]}
-            >
-              <TouchableOpacity
-                onPress={() => setIsLanguageModalVisible(false)}
-                activeOpacity={0.7}
-                style={privacyStyles.footerCancelBtn}
-              >
-                <Text style={[privacyStyles.footerCancelText, isDarkMode && { color: "#94A3B8" }]}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={privacyStyles.footerAgreeBtn}
-                onPress={() => {
-                  setLanguage(selectedLanguage);
-                  setIsLanguageModalVisible(false);
-                  Alert.alert(
-                    selectedLanguage === "en" ? "Language Updated" : "Na-update ang Wika",
-                    selectedLanguage === "en"
-                      ? "App language changed to English."
-                      : "Naipalit na sa Tagalog ang wika ng app."
-                  );
-                }}
-                activeOpacity={0.88}
-              >
-                <IconSymbol name="checkmark.seal.fill" size={16} color="#FFFFFF" />
-                <Text style={privacyStyles.footerAgreeBtnText}>
-                  {selectedLanguage === "en" ? "Save Preference" : "I-save ang Wika"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }

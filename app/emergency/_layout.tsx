@@ -7,7 +7,7 @@ export default function EmergencyLayout() {
   const router = useRouter();
   return (
     <View style={styles.shell}>
-      <HeaderBar subtitle="Emergency & Disaster Response" onNotificationPress={() => router.push('/(tabs)/notifications' as any)} />
+      <HeaderBar subtitle="Emergency & Disaster Response" />
       <View style={styles.content}><Stack screenOptions={{ headerShown: false }} /></View>
       <StandaloneTabBar />
     </View>

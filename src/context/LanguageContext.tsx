@@ -9,6 +9,7 @@ export const translations = {
     tabServices: "Services",
     tabRecords: "Records",
     tabMaps: "Maps",
+    tabTracker: "Tracker",
     tabProfile: "Profile",
 
     profileTitle: "Citizen Profile",
@@ -190,6 +191,38 @@ export const translations = {
     logoutModalTitle: "Confirm Sign Out",
     logoutModalBody: "Are you sure you want to log out of your session?",
     confirmLogout: "Yes, Sign Out",
+
+    // Settings Screen - Change Password Modal
+    passwordUpdatedTitle: "Password Updated",
+    passwordUpdatedMsg: "Your password has been successfully updated.",
+    changePasswordTitle: "Change Password",
+    changePasswordSub: "Enter your current password and new password to update your credentials.",
+    currentPasswordPlaceholder: "Enter current password",
+    newPasswordPlaceholder: "Enter new password",
+    confirmNewPasswordPlaceholder: "Confirm new password",
+    confirmPasswordPlaceholder: "Confirm new password",
+
+    // Settings Screen - Language Modal
+    selectLanguage: "App Language / Wika",
+    languageUpdatedEn: "Language updated to English",
+    languageUpdatedTl: "Language updated to Tagalog",
+    languageChangedEn: "Language changed to English",
+    languageChangedTl: "Language changed to Tagalog",
+    saveText: "Save",
+
+    // Settings Screen - Logout Modal
+    logoutTitle: "Sign Out",
+    logoutSubtitle: "Are you sure you want to sign out of your account?",
+    citizenResident: "Citizen Resident",
+    caloocanResident: "Caloocan City Resident",
+    keepSignedIn: "Keep me signed in",
+    securedBy: "Secured by",
+    signingOut: "Signing out...",
+    clearingSession: "Clearing session...",
+    hotlineText: "For assistance, contact City Hall Hotline: 8888",
+
+    // Additional
+    exitGuestMode: "Exit Guest Mode",
   },
   tl: {
     // Navigation & Tabs
@@ -197,6 +230,7 @@ export const translations = {
     tabServices: "Serbisyo",
     tabRecords: "Rekord",
     tabMaps: "Mapa",
+    tabTracker: "Tracker",
     tabProfile: "Profile",
 
     profileTitle: "Profile ng Mamamayan",
@@ -378,6 +412,38 @@ export const translations = {
     logoutModalTitle: "Kumpirmahin ang Pag-log Out",
     logoutModalBody: "Sigurado ka bang gusto mong mag-log out sa iyong session?",
     confirmLogout: "Oo, Mag-log Out",
+
+    // Settings Screen - Change Password Modal
+    passwordUpdatedTitle: "Na-update ang Password",
+    passwordUpdatedMsg: "Matagumpay na na-update ang iyong password.",
+    changePasswordTitle: "Palitan ang Password",
+    changePasswordSub: "Ilagay ang iyong kasalukuyang password at bagong password upang i-update ang iyong credentials.",
+    currentPasswordPlaceholder: "Ilagay ang kasalukuyang password",
+    newPasswordPlaceholder: "Ilagay ang bagong password",
+    confirmNewPasswordPlaceholder: "Kumpirmahin ang bagong password",
+    confirmPasswordPlaceholder: "Kumpirmahin ang bagong password",
+
+    // Settings Screen - Language Modal
+    selectLanguage: "Wika ng App / Language",
+    languageUpdatedEn: "Wika na-update sa Ingles",
+    languageUpdatedTl: "Wika na-update sa Tagalog",
+    languageChangedEn: "Wika nabago sa Ingles",
+    languageChangedTl: "Wika nabago sa Tagalog",
+    saveText: "I-save",
+
+    // Settings Screen - Logout Modal
+    logoutTitle: "Mag-log Out",
+    logoutSubtitle: "Sigurado ka bang gusto mong mag-log out sa iyong account?",
+    citizenResident: "Mamamayan Residente",
+    caloocanResident: "Residente ng Lungsod ng Caloocan",
+    keepSignedIn: "Panatilihing naka-log in",
+    securedBy: "Protektado ng",
+    signingOut: "Nag-log out...",
+    clearingSession: "Nili-liwanag ang session...",
+    hotlineText: "Para sa tulong, tumawag sa City Hall Hotline: 8888",
+
+    // Additional
+    exitGuestMode: "Lumabas sa Guest Mode",
   },
 };
 

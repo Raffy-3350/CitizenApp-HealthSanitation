@@ -1,4 +1,5 @@
 import { IconSymbol } from "@/src/components/ui/icon-symbol";
+import { useRouter } from "expo-router";
 import { useTheme } from "@/src/context/ThemeContext";
 import React from "react";
 import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
@@ -6,18 +7,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export interface HeaderBarProps {
   subtitle?: string;
-  onNotificationPress?: () => void;
-  hasUnreadNotifications?: boolean;
 }
 
 export function HeaderBar({
   subtitle = "Caloocan Government Services",
-  onNotificationPress,
-  hasUnreadNotifications = true,
 }: HeaderBarProps) {
   const insets = useSafeAreaInsets();
   const topPadding = Math.max(insets.top, 16);
   const { isDarkMode } = useTheme();
+  const router = useRouter();
+
+  const handleSettingsPress = () => {
+    router.push("/settings");
+  };
 
   return (
     <View
@@ -49,28 +51,20 @@ export function HeaderBar({
         </View>
       </View>
 
-      {/* Right: Bell Notification with Red Badge */}
+      {/* Right: Settings Gear */}
       <TouchableOpacity
         style={[
-          styles.notificationBtn,
+          styles.settingsBtn,
           isDarkMode && { backgroundColor: "#0B132B" },
         ]}
-        onPress={onNotificationPress}
+        onPress={handleSettingsPress}
         activeOpacity={0.7}
       >
         <IconSymbol
-          name="bell.fill"
+          name="gearshape.fill"
           size={22}
           color={isDarkMode ? "#38BDF8" : "#176B87"}
         />
-        {hasUnreadNotifications && (
-          <View
-            style={[
-              styles.redBadgeDot,
-              isDarkMode && { borderColor: "#1C2541" },
-            ]}
-          />
-        )}
       </TouchableOpacity>
     </View>
   );
@@ -111,23 +105,11 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     marginTop: -1,
   },
-  notificationBtn: {
+  settingsBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
-    position: "relative",
-  },
-  redBadgeDot: {
-    position: "absolute",
-    top: 5,
-    right: 5,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#EF4444",
-    borderWidth: 1.5,
-    borderColor: "#FFFFFF",
   },
 });

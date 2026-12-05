@@ -8,7 +8,7 @@ export default function BusinessLayout() {
   const router = useRouter();
   return (
     <View style={styles.shell}>
-      <HeaderBar subtitle="Business Permits & Licensing" onNotificationPress={() => router.push('/(tabs)/notifications' as any)} />
+      <HeaderBar subtitle="Business Permits & Licensing" />
       <View style={styles.content}><Stack screenOptions={{ headerShown: false }} /></View>
       <StandaloneTabBar />
     </View>

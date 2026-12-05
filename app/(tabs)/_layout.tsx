@@ -1,11 +1,10 @@
 import { HeaderBar } from '@/src/components/common/HeaderBar';
 import { CustomTabBar } from '@/src/components/navigation/CustomTabBar';
 import { useLanguage } from '@/src/context/LanguageContext';
-import { Tabs, useRouter } from 'expo-router';
+import { Tabs } from 'expo-router/js-tabs';
 import React from 'react';
 
 export default function TabLayout() {
-  const router = useRouter();
   const { labels } = useLanguage();
 
   return (
@@ -15,7 +14,6 @@ export default function TabLayout() {
         header: () => (
           <HeaderBar
             subtitle="Caloocan Government Services"
-            onNotificationPress={() => router.push('/(tabs)/notifications')}
           />
         ),
       }}>
@@ -34,13 +32,13 @@ export default function TabLayout() {
       <Tabs.Screen
         name="records"
         options={{
-          title: labels.tabRecords,
+          title: labels.tabMaps,
         }}
       />
       <Tabs.Screen
         name="tracker"
         options={{
-          title: labels.tabMaps,
+          title: labels.tabTracker,
         }}
       />
       <Tabs.Screen

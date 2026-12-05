@@ -1,4 +1,6 @@
 import { CitizenUser } from '@/types/citizen';
+import * as SecureStore from 'expo-secure-store';
+import { clearAllCachedData } from '../utils/offlineCache';
 
 export interface AuthApiResponse {
   status: 'success' | 'otp_required' | 'error';
@@ -11,6 +13,7 @@ export interface AuthApiResponse {
 }
 
 export const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'https://civentral.tech/api/citizen';
+export const SECURE_SESSION_KEY = 'civentral_auth_session';
 
 function parseJsonResponse(text: string): { json: any; errorText?: string } {
   if (!text) return { json: null, errorText: 'Empty response from server.' };
@@ -34,6 +37,7 @@ export class AuthService {
   private static currentUserPhone: string | null = null;
   private static currentUserId: number | null = null;
   private static currentUserData: any = null;
+  private static authToken: string | null = null;
 
   static setGuestMode(guest: boolean) {
     this.isGuest = guest;
@@ -42,6 +46,8 @@ export class AuthService {
       this.currentUserPhone = null;
       this.currentUserId = null;
       this.currentUserData = null;
+      this.authToken = null;
+      this.clearStoredSession();
     }
   }
 
@@ -49,17 +55,20 @@ export class AuthService {
     return this.isGuest || (!this.currentUserEmail && !this.currentUserPhone && !this.currentUserId);
   }
 
-  static setCurrentUser(data: { email?: string; phone?: string; citizen_user_id?: number; user?: any }) {
+  static setCurrentUser(data: { email?: string; phone?: string; citizen_user_id?: number; user?: any; token?: string }) {
     this.isGuest = false;
     if (data.email) this.currentUserEmail = data.email;
     if (data.phone) this.currentUserPhone = data.phone;
     if (data.citizen_user_id) this.currentUserId = data.citizen_user_id;
+    if (data.token) this.authToken = data.token;
     if (data.user) {
       this.currentUserData = data.user;
       if (data.user.email) this.currentUserEmail = data.user.email;
       if (data.user.mobile_number || data.user.phone) this.currentUserPhone = data.user.mobile_number || data.user.phone;
       if (data.user.citizen_user_id) this.currentUserId = data.user.citizen_user_id;
     }
+    // Persist session to SecureStore with AsyncStorage fallback
+    this.persistSession();
   }
 
   static getCurrentUser() {
@@ -73,12 +82,57 @@ export class AuthService {
     };
   }
 
+  static getAuthToken(): string | null {
+    return this.authToken;
+  }
+
   static clearCurrentUser() {
     this.isGuest = false;
     this.currentUserEmail = null;
     this.currentUserPhone = null;
     this.currentUserId = null;
     this.currentUserData = null;
+    this.authToken = null;
+    this.clearStoredSession();
+  }
+
+  static async persistSession() {
+    const session = {
+      token: this.authToken,
+      email: this.currentUserEmail,
+      phone: this.currentUserPhone,
+      citizen_user_id: this.currentUserId,
+      user: this.currentUserData,
+    };
+    const raw = JSON.stringify(session);
+    try {
+      await SecureStore.setItemAsync(SECURE_SESSION_KEY, raw);
+    } catch {
+      // SecureStore unavailable: keep session in-memory only (do not write tokens/PII to AsyncStorage)
+    }
+  }
+
+  static async clearStoredSession() {
+    try {
+      await SecureStore.deleteItemAsync(SECURE_SESSION_KEY);
+    } catch {}
+    await clearAllCachedData().catch(() => {});
+  }
+
+  static async loadStoredSession() {
+    try {
+      const raw = await SecureStore.getItemAsync(SECURE_SESSION_KEY);
+      if (raw) {
+        const session = JSON.parse(raw);
+        this.authToken = session.token || null;
+        this.currentUserEmail = session.email || null;
+        this.currentUserPhone = session.phone || null;
+        this.currentUserId = session.citizen_user_id || null;
+        this.currentUserData = session.user || null;
+        this.isGuest = false;
+        return;
+      }
+    } catch {}
   }
 
   /**
@@ -586,5 +640,13 @@ export class AuthService {
         message: 'Logged out locally.',
       };
     }
+  }
+
+  /**
+   * Handle unauthorized access (401 response) - clears session and can trigger navigation
+   */
+  static async handleUnauthorizedAccess(): Promise<void> {
+    AuthService.clearCurrentUser();
+    // Navigation will be handled by the caller (e.g., redirect to login)
   }
 }

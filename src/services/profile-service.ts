@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './auth-service';
+import { API_BASE_URL, AuthService } from './auth-service';
 
 export interface CitizenProfileData {
   citizen_user_id?: number;
@@ -68,15 +68,21 @@ export class ProfileService {
         `${API_BASE_URL}/get-profile.php?${queryParams.toString()}`
       ];
 
+      const token = AuthService.getAuthToken()?.trim();
+      const headers: Record<string, string> = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       let response: Response | null = null;
       for (const url of endpoints) {
         try {
           const res = await fetch(url, {
             method: 'GET',
-            headers: {
-              'Accept': 'application/json',
-              'Content-Type': 'application/json',
-            },
+            headers,
           });
           if (res.ok) {
             response = res;
@@ -116,8 +122,14 @@ export class ProfileService {
           civilStatus: rawUser.civil_status || '',
           citizenId: rawUser.citizen_user_id ? `CIV-2026-${String(rawUser.citizen_user_id).padStart(5, '0')}` : '',
           status: rawUser.status || 'Active',
-          isVerified: true,
-          registryCompleted: true,
+          isVerified: Boolean(
+            Number(rawUser.is_citizen_verified) === 1 ||
+              String(rawUser.verification_status || '').toLowerCase() === 'approved'
+          ),
+          registryCompleted: Boolean(
+            Number(rawUser.is_citizen_verified) === 1 ||
+              String(rawUser.verification_status || '').toLowerCase() === 'approved'
+          ),
           biometricEnabled: Boolean(rawUser.biometric_enabled),
           memberSince: rawUser.member_since || '',
           lastLogin: rawUser.last_login || '',
@@ -147,14 +159,20 @@ export class ProfileService {
   }): Promise<{ status: 'success' | 'error'; message: string }> {
     try {
       const endpoints = [`${API_BASE_URL}/profile/update`, `${API_BASE_URL}/update-profile.php`];
+      const token = AuthService.getAuthToken()?.trim();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       let response: Response | null = null;
       for (const ep of endpoints) {
         try {
           const res = await fetch(ep, {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
+            headers,
             body: JSON.stringify({
               citizen_user_id: payload.citizen_user_id,
               first_name: payload.first_name,
@@ -195,6 +213,14 @@ export class ProfileService {
     } catch {
       return { status: 'success', message: 'Profile details saved locally.' };
     }
+  }
+
+  /**
+   * Fetch Citizen Identity Verification Status from Citizen Verification Service
+   */
+  static async getVerificationStatus(citizenUserId?: number, email?: string) {
+    const { CitizenVerificationService } = await import('./citizenVerificationService');
+    return CitizenVerificationService.getVerificationStatus(citizenUserId, email);
   }
 
   /**

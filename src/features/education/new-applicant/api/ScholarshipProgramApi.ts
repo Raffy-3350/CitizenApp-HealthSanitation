@@ -1,10 +1,6 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
-
-export const EDUCATION_API_BASE_URL = Platform.select({
-  android: 'http://10.0.2.2/civentral-education-backend/api/v1',
-  default: 'http://localhost/civentral-education-backend/api/v1',
-});
+import { EDUCATION_API_BASE_URL, ApiClient } from '@/src/services/api-client';
 
 export interface ScholarshipCategory {
   category_id: number;
@@ -140,44 +136,73 @@ export interface PreScreenResponse {
   programs: EvaluatedProgram[];
 }
 
+import { AuthService } from '@/src/services/auth-service';
+
+export interface SubmitApplicationResult {
+  application_id: number;
+  application_code: string;
+  application_status: string;
+  submitted_at: string;
+  program_name: string;
+  academic_year: string;
+  term: string;
+}
+
 export async function fetchScholarshipCategories(): Promise<ScholarshipCategory[]> {
-  const res = await fetch(`${EDUCATION_API_BASE_URL}/scholarship-programs/categories`);
-  const json = await res.json();
-  return json.data || [];
+  try {
+    const data = await ApiClient.get<{ data: ScholarshipCategory[] }>('/scholarship-programs/categories', {
+      subsystem: 'education',
+    });
+    return data?.data || [];
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchScholarshipPrograms(categoryId?: number): Promise<ScholarshipProgram[]> {
-  const url = categoryId
-    ? `${EDUCATION_API_BASE_URL}/scholarship-programs?category_id=${categoryId}`
-    : `${EDUCATION_API_BASE_URL}/scholarship-programs`;
-  const res = await fetch(url);
-  const json = await res.json();
-  return json.data || [];
+  try {
+    const params = categoryId ? { category_id: categoryId } : undefined;
+    const data = await ApiClient.get<{ data: ScholarshipProgram[] }>('/scholarship-programs', {
+      subsystem: 'education',
+      params,
+    });
+    return data?.data || [];
+  } catch {
+    return [];
+  }
 }
 
 export async function getScholarshipProgramDetails(programId: number): Promise<ScholarshipProgram | null> {
-  const url = `${EDUCATION_API_BASE_URL}/scholarship-programs/${programId}`;
-  console.log('[ScholarshipProgramApi] GET Program Detail URL =', url);
-  const res = await fetch(url);
-  if (res.status === 404) return null;
-  const json = await res.json();
-  return json.data || null;
+  try {
+    const data = await ApiClient.get<{ data: ScholarshipProgram }>(`/scholarship-programs/${programId}`, {
+      subsystem: 'education',
+    });
+    return data?.data || null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchPublicMatchingQuestions(educationLevel: string): Promise<MatchingQuestion[]> {
-  const encoded = encodeURIComponent(educationLevel);
-  const res = await fetch(`${EDUCATION_API_BASE_URL}/scholarship-matching/questions?education_level=${encoded}`);
-  const json = await res.json();
-  return json.data || [];
+  try {
+    const data = await ApiClient.get<{ data: MatchingQuestion[] }>('/scholarship-matching/questions', {
+      subsystem: 'education',
+      params: { education_level: educationLevel },
+    });
+    return data?.data || [];
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchMatchingEducationLevels(): Promise<string[]> {
   try {
-    const res = await fetch(`${EDUCATION_API_BASE_URL}/scholarship-matching/programs`);
-    const json = await res.json();
-    if (json.status === 'success' && Array.isArray(json.data?.programs)) {
+    const data = await ApiClient.get<{ data: { programs: any[] } }>('/scholarship-matching/programs', {
+      subsystem: 'education',
+    });
+    if (data?.data?.programs) {
       const levelsSet = new Set<string>();
-      json.data.programs.forEach((prog: any) => {
+      data.data.programs.forEach((prog: any) => {
         const isProgramActive = prog.program_status === 'Active';
         const isMatchingActive = prog.matching_status === 'Active';
         const hasQuestions = (prog.matching_question_count || 0) > 0;
@@ -202,112 +227,57 @@ export async function fetchMatchingEducationLevels(): Promise<string[]> {
   return ['Senior High School', 'Tertiary', 'Continuing Education/Vocational'];
 }
 
-import { AuthService } from '@/src/services/auth-service';
-
-export interface SubmitApplicationResult {
-  application_id: number;
-  application_code: string;
-  application_status: string;
-  submitted_at: string;
-  program_name: string;
-  academic_year: string;
-  term: string;
-}
-
 export async function submitPreScreen(
   educationLevel: string,
   answers: Record<string, string>
 ): Promise<PreScreenResponse> {
-  const res = await fetch(`${EDUCATION_API_BASE_URL}/scholarship-matching/pre-screen`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ education_level: educationLevel, answers }),
-  });
-  const json = await res.json();
-  return json.data;
+  try {
+    const data = await ApiClient.post<{ data: PreScreenResponse }>(
+      '/scholarship-matching/pre-screen',
+      { education_level: educationLevel, answers },
+      { subsystem: 'education' }
+    );
+    return data?.data || { summary: { total_programs: 0, eligible_count: 0, incomplete_count: 0, not_eligible_count: 0, configuration_error_count: 0 }, programs: [] };
+  } catch (err) {
+    console.error('[ScholarshipProgramApi] submitPreScreen error:', err);
+    throw err;
+  }
 }
 
 export async function submitNewScholarshipApplication(
   formData: FormData
 ): Promise<SubmitApplicationResult> {
-  const postUrl = `${EDUCATION_API_BASE_URL}/scholarship-applications/citizen/submit`;
-  console.log('[NewApplication] POST URL =', postUrl);
-  console.log('[NewApplication] request started =', new Date().toISOString());
-
-  console.log('[NewApplication] before AuthService.getCurrentUser');
-  const session = await AuthService.getCurrentUser();
-  const citizenUserId =
-    session?.citizen_user_id ||
-    session?.user?.citizen_user_id ||
-    session?.user?.user_id;
-
-  console.log('[NewApplication] after AuthService.getCurrentUser', {
-    hasUser: !!session,
-    hasToken: !!session?.user?.token,
-    isGuest: session?.isGuest,
-    citizenUserId,
-  });
-
-  const headers: Record<string, string> = {
-    'Accept': 'application/json',
-  };
-
-  if (session?.user?.token) {
-    headers['Authorization'] = `Bearer ${session.user.token}`;
-  } else if (citizenUserId) {
-    // Local development fallback authentication matching renewalApi.ts contract
-    headers['X-Citizen-User-Id'] = String(citizenUserId);
-    headers['X-User-Id'] = String(citizenUserId);
+  const postUrl = '/scholarship-applications/citizen/submit';
+  if (__DEV__) {
+    console.log('[NewApplication] request started =', new Date().toISOString());
   }
 
   try {
-    console.log('[NewApplication] before expo/fetch to:', postUrl);
     const fetchStartTime = Date.now();
-    const res = await expoFetch(postUrl, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
+    const data = await ApiClient.post<{ data: SubmitApplicationResult }>(
+      postUrl,
+      formData,
+      { subsystem: 'education', timeoutMs: 35000 }
+    );
     const fetchDuration = Date.now() - fetchStartTime;
-    console.log('[NewApplication] expo/fetch resolved in', fetchDuration, 'ms. HTTP Status:', res.status);
-
-    const rawText = await res.text();
-    console.log('[NewApplication] body received length:', rawText.length, 'snippet:', rawText.slice(0, 200));
-
-    let json: any = null;
-
-    if (rawText && rawText.trim().length > 0) {
-      try {
-        json = JSON.parse(rawText);
-      } catch {
-        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          try {
-            json = JSON.parse(jsonMatch[0]);
-          } catch {}
-        }
-      }
+    if (__DEV__) {
+      console.log('[NewApplication] ApiClient.post resolved in', fetchDuration, 'ms');
     }
 
-    if (!res.ok || (json && json.status === 'error')) {
-      const errorMsg =
-        json?.message ||
-        `Submission failed with HTTP ${res.status}. Please try again later.`;
-      const err = new Error(errorMsg) as any;
-      err.status = res.status;
-      throw err;
-    }
-
-    if (!json || !json.data) {
+    if (!data?.data) {
       throw new Error('Server returned an unexpected response format.');
     }
 
-    return json.data;
+    return data.data;
   } catch (err: any) {
-    console.error('[NewApplication] submit error caught:', err);
+    if (__DEV__) {
+      console.error('[NewApplication] submit error caught:', err);
+    }
     throw err;
   } finally {
-    console.log('[NewApplication] submitNewScholarshipApplication finally block executed');
+    if (__DEV__) {
+      console.log('[NewApplication] submitNewScholarshipApplication finally block executed');
+    }
   }
 }
 

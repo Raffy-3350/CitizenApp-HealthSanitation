@@ -1,5 +1,5 @@
-import { ResizeMode, Video } from "expo-av";
 import { useRouter } from "expo-router";
+import { useVideoPlayer, VideoView } from "expo-video";
 import React, { useEffect, useState } from "react";
 import {
   Image,
@@ -28,6 +28,15 @@ export function NewApplicantScreen() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const robotPlayer = useVideoPlayer(
+    isDarkMode ? videoDark : videoLight,
+    (player) => {
+      player.loop = true;
+      player.muted = true;
+      player.play();
+    },
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -201,13 +210,11 @@ export function NewApplicantScreen() {
               </Text>
             </View>
 
-            <Video
-              source={isDarkMode ? videoDark : videoLight}
+            <VideoView
+              player={robotPlayer}
               style={styles.robotArtwork}
-              resizeMode={ResizeMode.CONTAIN}
-              isLooping
-              isMuted
-              shouldPlay
+              contentFit="contain"
+              nativeControls={false}
             />
           </View>
 

@@ -7,7 +7,7 @@ export default function HousingLayout() {
   const router = useRouter();
   return (
     <View style={styles.shell}>
-      <HeaderBar subtitle="Housing & Urban Development" onNotificationPress={() => router.push('/(tabs)/notifications' as any)} />
+      <HeaderBar subtitle="Housing & Urban Development" />
       <View style={styles.content}><Stack screenOptions={{ headerShown: false }} /></View>
       <StandaloneTabBar />
     </View>

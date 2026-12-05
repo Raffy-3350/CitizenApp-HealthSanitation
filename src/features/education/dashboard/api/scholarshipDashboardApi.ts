@@ -1,5 +1,5 @@
 import { AuthService } from '@/src/services/auth-service';
-import { EDUCATION_API_BASE_URL } from '../../new-applicant/api/ScholarshipProgramApi';
+import { EDUCATION_API_BASE_URL, ApiClient } from '@/src/services/api-client';
 
 export interface DashboardScholar {
   scholar_id: number;

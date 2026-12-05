@@ -239,7 +239,28 @@ export function TrackerScreen() {
           ) : Platform.OS === 'web' ? (
             <iframe title="Public health map" srcDoc={mapHtml} style={{ width: '100%', height: '100%', border: 'none' }} />
           ) : (
-            <WebView originWhitelist={['*']} source={{ html: mapHtml }} style={styles.map} javaScriptEnabled />
+            <WebView
+              originWhitelist={[
+                'about:blank',
+                'data:*',
+                'https://unpkg.com',
+                'https://tile.openstreetmap.org',
+                'https://server.arcgisonline.com',
+              ]}
+              onShouldStartLoadWithRequest={(req) => {
+                const url = req.url || '';
+                return (
+                  url === 'about:blank' ||
+                  url.startsWith('data:') ||
+                  url.startsWith('https://unpkg.com/') ||
+                  url.startsWith('https://tile.openstreetmap.org/') ||
+                  url.startsWith('https://server.arcgisonline.com/')
+                );
+              }}
+              source={{ html: mapHtml }}
+              style={styles.map}
+              javaScriptEnabled
+            />
           )}
           <BlurView
             intensity={82}

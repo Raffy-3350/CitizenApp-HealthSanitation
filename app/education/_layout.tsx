@@ -12,7 +12,6 @@ export default function EducationLayout() {
     <View style={styles.shell}>
       <HeaderBar
         subtitle="Education & Scholarship Portal"
-        onNotificationPress={() => router.push("/(tabs)/notifications" as any)}
       />
       <View style={styles.content}>
         <Stack screenOptions={{ headerShown: false }} />

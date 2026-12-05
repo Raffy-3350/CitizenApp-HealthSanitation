@@ -3,6 +3,7 @@ import { Card } from '@/src/components/ui/Card';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 export { ImmunizationRecordsScreen } from './ImmunizationRecordsScreen';
+export { HealthServiceWorkspaceScreen } from './HealthServiceWorkspaceScreen';
 
 export function HealthDomainCard() {
   return (
