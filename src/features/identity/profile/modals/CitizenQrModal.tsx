@@ -122,6 +122,10 @@ function CitizenQrModalContent({
                 is_non_resident={
                   !!(verificationData?.is_non_resident || verificationData?.non_resident)
                 }
+                is_solo_parent={
+                  !!(verificationData?.is_solo_parent || verificationData?.solo_parent)
+                }
+                sector_id_number={verificationData?.sector_id_number || null}
                 blood_type={verificationData?.blood_type}
                 emergency_contact={verificationData?.emergency_contact}
                 showStatusBanner={false}

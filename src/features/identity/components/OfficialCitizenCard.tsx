@@ -46,7 +46,8 @@ export interface CitizenCategory {
 export function resolveCitizenCategory(
   birthDateStr?: string | null,
   isPwd = false,
-  isNonResident = false
+  isNonResident = false,
+  isSoloParent = false
 ): CitizenCategory {
   if (isNonResident) {
     return {
@@ -104,6 +105,22 @@ export function resolveCitizenCategory(
     };
   }
 
+  if (isSoloParent) {
+    return {
+      title: 'SOLO PARENT',
+      type: 'SOLO PARENT',
+      stops: ['#4C1D95', '#6D28D9', '#7C3AED', '#8B5CF6'],
+      accentColor: '#7C3AED',
+      badgeBg: '#F5F3FF',
+      badgeText: '#6D28D9',
+      color: '#7C3AED',
+      gradient: 'from-violet-800 to-violet-500',
+      hex: '#7C3AED',
+      lightHex: '#8B5CF6',
+      darkHex: '#4C1D95',
+    };
+  }
+
   if (age <= 17) {
     return {
       title: 'YOUTH / MINOR',
@@ -158,6 +175,8 @@ export interface OfficialCitizenCardProps {
   valid_until?: string | null;
   is_pwd?: boolean;
   is_non_resident?: boolean;
+  is_solo_parent?: boolean;
+  sector_id_number?: string | null;
   blood_type?: string | null;
   emergency_contact?: string | null;
   showStatusBanner?: boolean;
@@ -187,6 +206,8 @@ export function OfficialCitizenCard({
   valid_until = null,
   is_pwd = false,
   is_non_resident = false,
+  is_solo_parent = false,
+  sector_id_number = null,
   blood_type = 'N/A',
   emergency_contact = DEFAULT_HOTLINE,
   showStatusBanner = true,
@@ -214,8 +235,8 @@ export function OfficialCitizenCard({
   const effectiveCitizenId = citizen_id_number || 'CIV-2026-000001';
 
   const classification = useMemo(() => {
-    return resolveCitizenCategory(birth_date, is_pwd, is_non_resident);
-  }, [birth_date, is_pwd, is_non_resident]);
+    return resolveCitizenCategory(birth_date, is_pwd, is_non_resident, is_solo_parent);
+  }, [birth_date, is_pwd, is_non_resident, is_solo_parent]);
 
   const formatCardDate = (dateStr?: string | null, addYears = 0): string => {
     if (!dateStr) return 'N/A';
@@ -735,17 +756,33 @@ export function OfficialCitizenCard({
                   >
                     {fullAddress}
                   </Text>
-                  <Text
-                    style={{
-                      fontSize: 8,
-                      fontWeight: '800',
-                      color: '#0F172A',
-                      textTransform: 'uppercase',
-                      lineHeight: 10,
-                    }}
-                  >
-                    {CITY_UPPER}
-                  </Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text
+                      style={{
+                        fontSize: 8,
+                        fontWeight: '800',
+                        color: '#0F172A',
+                        textTransform: 'uppercase',
+                        lineHeight: 10,
+                      }}
+                    >
+                      {CITY_UPPER}
+                    </Text>
+                    {sector_id_number ? (
+                      <Text
+                        style={{
+                          fontSize: 7,
+                          fontWeight: '800',
+                          color: classification.accentColor,
+                          textTransform: 'uppercase',
+                          lineHeight: 10,
+                        }}
+                        numberOfLines={1}
+                      >
+                        SECTOR ID: {sector_id_number}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
               </View>
 

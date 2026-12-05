@@ -21,10 +21,19 @@ export interface CitizenCategory {
 
 export type CitizenClassification = CitizenCategory;
 
+export function computeAgeFromBirthDate(birthDateStr?: string | null): number | null {
+  if (!birthDateStr) return null;
+  const bDate = new Date(birthDateStr);
+  if (isNaN(bDate.getTime())) return null;
+  const diff = Date.now() - bDate.getTime();
+  return Math.abs(new Date(diff).getUTCFullYear() - 1970);
+}
+
 export function resolveCitizenCategory(
   birthDateStr?: string | null,
   isPwd = false,
-  isNonResident = false
+  isNonResident = false,
+  isSoloParent = false
 ): CitizenCategory {
   if (isNonResident) {
     return {
@@ -79,6 +88,22 @@ export function resolveCitizenCategory(
       hex: '#2563EB',
       lightHex: '#2563EB',
       darkHex: '#172554',
+    };
+  }
+
+  if (isSoloParent) {
+    return {
+      title: 'SOLO PARENT',
+      type: 'SOLO PARENT',
+      stops: ['#4C1D95', '#6D28D9', '#7C3AED', '#8B5CF6'],
+      accentColor: '#7C3AED',
+      badgeBg: '#F5F3FF',
+      badgeText: '#6D28D9',
+      color: '#7C3AED',
+      gradient: 'from-violet-800 to-violet-500',
+      hex: '#7C3AED',
+      lightHex: '#8B5CF6',
+      darkHex: '#4C1D95',
     };
   }
 

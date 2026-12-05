@@ -111,6 +111,11 @@ export interface CitizenVerificationPayload {
   selfie_photo_url?: string | null;
   photo_1x1_url?: string | null;
   signature_photo_url?: string | null;
+  citizen_category?: 'resident' | 'senior_citizen' | 'pwd' | 'solo_parent';
+  is_pwd?: boolean;
+  is_senior?: boolean;
+  is_solo_parent?: boolean;
+  sector_id_number?: string;
 }
 
 export interface CitizenVerificationResult {

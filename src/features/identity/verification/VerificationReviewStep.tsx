@@ -24,6 +24,9 @@ export interface VerificationReviewStepProps {
   employmentStatus: string;
   occupation: string;
   educationalAttainment: string;
+  isPwd?: boolean;
+  isSoloParent?: boolean;
+  sectorIdNumber?: string;
   district: string;
   barangay: string;
   streetAddress: string;
@@ -54,6 +57,9 @@ export function VerificationReviewStep({
   employmentStatus,
   occupation,
   educationalAttainment,
+  isPwd = false,
+  isSoloParent = false,
+  sectorIdNumber = '',
   district,
   barangay,
   streetAddress,
@@ -78,7 +84,9 @@ export function VerificationReviewStep({
   const dmText = isDarkMode ? '#FFFFFF' : '#0F172A';
 
   const fullName = [firstName.trim(), middleName.trim(), lastName.trim(), suffix.trim()].filter(Boolean).join(' ');
-  const category = resolveCitizenCategory(birthDate);
+  const category = resolveCitizenCategory(birthDate, isPwd, false, isSoloParent);
+  const classificationLabel =
+    category.title === 'RESIDENT' ? 'Regular Citizen' : category.title;
 
   return (
     <View style={[styles.card, { backgroundColor: dmCard, borderColor: dmBorder }]}>
@@ -130,6 +138,14 @@ export function VerificationReviewStep({
         <View style={localStyles.fieldRow}>
           <Text style={[localStyles.fieldLabel, isDarkMode && { color: '#94A3B8' }]}>Education:</Text>
           <Text style={[localStyles.fieldValue, isDarkMode && { color: '#FFFFFF' }]}>{educationalAttainment}</Text>
+        </View>
+
+        <View style={localStyles.fieldRow}>
+          <Text style={[localStyles.fieldLabel, isDarkMode && { color: '#94A3B8' }]}>Citizen Classification:</Text>
+          <Text style={[localStyles.fieldValue, isDarkMode && { color: '#FFFFFF' }]}>
+            {classificationLabel}
+            {sectorIdNumber.trim() ? ` (ID: ${sectorIdNumber.trim()})` : ''}
+          </Text>
         </View>
       </View>
 

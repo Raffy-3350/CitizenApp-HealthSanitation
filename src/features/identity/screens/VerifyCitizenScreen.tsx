@@ -273,6 +273,13 @@ export function VerifyCitizenScreen() {
                   isEducationDropdownOpen={w.isEducationDropdownOpen}
                   setIsEducationDropdownOpen={w.setIsEducationDropdownOpen}
                   isPrefilled={w.isPrefilled}
+                  isPwd={w.isPwd}
+                  setIsPwd={w.setIsPwd}
+                  isSoloParent={w.isSoloParent}
+                  setIsSoloParent={w.setIsSoloParent}
+                  isSeniorCitizen={w.isSeniorCitizen}
+                  sectorIdNumber={w.sectorIdNumber}
+                  setSectorIdNumber={w.setSectorIdNumber}
                   clearFieldError={w.clearFieldError}
                   onNext={w.handleNextStep1}
                   isDarkMode={isDarkMode}
@@ -336,6 +343,9 @@ export function VerifyCitizenScreen() {
                     employmentStatus={w.employmentStatus}
                     occupation={w.occupation}
                     educationalAttainment={w.educationalAttainment}
+                    isPwd={w.isPwd}
+                    isSoloParent={w.isSoloParent}
+                    sectorIdNumber={w.sectorIdNumber}
                     district={w.activeDistrict.shortName}
                     barangay={w.barangay}
                     streetAddress={w.streetAddress}

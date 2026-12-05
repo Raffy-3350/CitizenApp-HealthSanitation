@@ -14,6 +14,7 @@ import {
   CITY_NAME,
   CIVIL_STATUS_OPTIONS,
   CaloocanDistrict,
+  computeAgeFromBirthDate,
   PhilSysParsedData,
   SEX_OPTIONS,
   VALID_ID_TYPES,
@@ -85,6 +86,15 @@ export function useCitizenVerificationWizard() {
   const [educationalAttainment, setEducationalAttainment] = useState('');
   const [isEducationDropdownOpen, setIsEducationDropdownOpen] = useState(false);
   const [isPrefilled, setIsPrefilled] = useState(false);
+
+  // Citizen Sector & Special ID Classification State
+  const [isPwd, setIsPwd] = useState(false);
+  const [isSoloParent, setIsSoloParent] = useState(false);
+  const [sectorIdNumber, setSectorIdNumber] = useState('');
+  const isSeniorCitizen = useMemo(() => {
+    const age = computeAgeFromBirthDate(birthDate);
+    return age !== null && age >= 60;
+  }, [birthDate]);
 
   // Status Guarding & Persistent State
   const [appStatus, setAppStatus] = useState<string | null>(null);
@@ -158,6 +168,9 @@ export function useCitizenVerificationWizard() {
           if (d.employment_status) setEmploymentStatus(d.employment_status);
           if (d.occupation) setOccupation(d.occupation);
           if (d.educational_attainment) setEducationalAttainment(d.educational_attainment);
+          if (typeof d.is_pwd === 'boolean') setIsPwd(d.is_pwd);
+          if (typeof d.is_solo_parent === 'boolean') setIsSoloParent(d.is_solo_parent);
+          if (d.sector_id_number) setSectorIdNumber(String(d.sector_id_number));
           if (d.district) {
             const matchedDistrict = CALOOCAN_DISTRICTS.find(
               (dist) => dist.shortName === d.district || dist.name === d.district
@@ -637,6 +650,14 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
         resolveBlobToDataUri(signatureUri),
       ]);
 
+      const citizenCategory: 'resident' | 'senior_citizen' | 'pwd' | 'solo_parent' = isPwd
+        ? 'pwd'
+        : isSeniorCitizen
+          ? 'senior_citizen'
+          : isSoloParent
+            ? 'solo_parent'
+            : 'resident';
+
       const payload = {
         citizen_user_id: activeUser.citizen_user_id || undefined,
         email: activeUser.email || undefined,
@@ -652,6 +673,11 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
         employment_status: employmentStatus,
         occupation,
         educational_attainment: educationalAttainment,
+        citizen_category: citizenCategory,
+        is_pwd: isPwd,
+        is_senior: isSeniorCitizen,
+        is_solo_parent: isSoloParent,
+        sector_id_number: sectorIdNumber.trim() || undefined,
         district: activeDistrict.shortName,
         barangay,
         street_address: streetAddress.trim(),
@@ -803,6 +829,13 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
     isEducationDropdownOpen,
     setIsEducationDropdownOpen,
     isPrefilled,
+    isPwd,
+    setIsPwd,
+    isSoloParent,
+    setIsSoloParent,
+    isSeniorCitizen,
+    sectorIdNumber,
+    setSectorIdNumber,
     appStatus,
     appData,
     isLoadingStatus,
