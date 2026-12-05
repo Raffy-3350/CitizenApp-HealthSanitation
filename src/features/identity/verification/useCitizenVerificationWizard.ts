@@ -42,7 +42,7 @@ export function useCitizenVerificationWizard() {
   const isGuest =
     AuthService.isGuestMode() || (!currentUser.email && !currentUser.citizen_user_id);
 
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
@@ -366,6 +366,8 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
         if (target === 'id') {
           setIdImageUri(uri);
           setHasUploadedId(true);
+        } else if (target === 'idBack') {
+          setIdBackImageUri(uri);
         } else if (target === 'selfie') {
           setSelfieImageUri(uri);
           setHasLivenessCheck(true);
@@ -414,6 +416,8 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
         if (photoPickerTarget === 'id') {
           setIdImageUri(uri);
           setHasUploadedId(true);
+        } else if (photoPickerTarget === 'idBack') {
+          setIdBackImageUri(uri);
         } else if (photoPickerTarget === 'selfie') {
           setSelfieImageUri(uri);
           setHasLivenessCheck(true);
@@ -434,6 +438,8 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
     if (target === 'id') {
       setIdImageUri(null);
       setHasUploadedId(false);
+    } else if (target === 'idBack') {
+      setIdBackImageUri(null);
     } else if (target === 'selfie') {
       setSelfieImageUri(null);
       setHasLivenessCheck(false);
@@ -534,6 +540,36 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
       return;
     }
     setCurrentStep(3);
+  };
+
+  const handleNextStep3 = () => {
+    setErrorMessage(null);
+    if (!idNumber.trim()) {
+      setErrorMessage(`Please enter your ${selectedIdType} number.`);
+      return;
+    }
+    if (!idImageUri) {
+      setErrorMessage('Please capture or upload the front photo of your valid ID.');
+      return;
+    }
+    if (!signatureUri) {
+      setErrorMessage('Please provide your Digital Applicant Signature before proceeding.');
+      return;
+    }
+    setCurrentStep(4);
+  };
+
+  const handleNextStep4 = (onReadyForReview: () => void) => {
+    setErrorMessage(null);
+    if (!selfieImageUri) {
+      setErrorMessage('Please capture a live facial liveness selfie before proceeding.');
+      return;
+    }
+    if (!photo1x1Uri) {
+      setErrorMessage('Please capture or upload your official 1x1 ID photo before proceeding.');
+      return;
+    }
+    onReadyForReview();
   };
 
   const handleAutofillPhilSys = (data: PhilSysParsedData) => {
@@ -691,7 +727,7 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
       }
 
       if (isSuccess) {
-        setCurrentStep(4);
+        setCurrentStep(5);
       } else {
         setErrorMessage(
           lastErrorMessage ||
@@ -808,6 +844,8 @@ const convertToDataUri = async (asset: ImagePicker.ImagePickerAsset): Promise<st
     handleRemovePhoto,
     handleNextStep1,
     handleNextStep2,
+    handleNextStep3,
+    handleNextStep4,
     handleAutofillPhilSys,
     handleSubmitVerification,
     loadCitizenData,

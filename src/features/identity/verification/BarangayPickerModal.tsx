@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
-import { modalBackdrop } from '@/src/styles';
 import { styles } from '../styles/VerifyCitizenScreen.styles';
 import { CaloocanDistrict } from './types';
 
@@ -46,39 +45,59 @@ export function BarangayPickerModal({
       transparent={true}
       onRequestClose={onClose}
     >
-      <View style={[modalBackdrop, styles.modalOverlay]}>
+      <View style={styles.modalOverlay}>
         <View
           style={[
             styles.modalContainer,
-            { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+            { paddingBottom: Math.max(insets.bottom, 16) + 10 },
             isDarkMode && { backgroundColor: '#1C2541' },
           ]}
         >
           <View style={[styles.modalHeader, isDarkMode && { borderBottomColor: '#3A506B' }]}>
-            <View>
+            <View style={{ flex: 1, paddingRight: 12 }}>
               <Text style={[styles.modalTitle, { color: dmText }]}>
                 Select Barangay
               </Text>
-              <Text style={{ fontSize: 12, color: isDarkMode ? '#94A3B8' : '#64748B', marginTop: 2 }}>
+              <Text style={{ fontSize: 12.5, color: isDarkMode ? '#94A3B8' : '#64748B', marginTop: 2 }}>
                 {activeDistrict.name}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.modalCloseButton}>
-              <IconSymbol name="xmark" size={20} color={isDarkMode ? '#CBD5E1' : '#64748B'} />
+            <TouchableOpacity
+              onPress={onClose}
+              style={[
+                styles.modalCloseButton,
+                isDarkMode && { backgroundColor: '#0F172A' },
+              ]}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <IconSymbol name="xmark" size={18} color={isDarkMode ? '#CBD5E1' : '#64748B'} />
             </TouchableOpacity>
           </View>
 
-          <View style={[styles.modalSearchBox, isDarkMode && { backgroundColor: '#152238' }]}>
+          <View
+            style={[
+              styles.modalSearchBox,
+              isDarkMode && { backgroundColor: '#152238', borderColor: '#3A506B' },
+            ]}
+          >
             <IconSymbol name="magnifyingglass" size={18} color="#94A3B8" />
             <TextInput
               style={[styles.modalSearchInput, { color: dmText }]}
-              placeholder="Search barangay number..."
+              placeholder="Search barangay name..."
               placeholderTextColor="#94A3B8"
               value={barangaySearchQuery}
               onChangeText={setBarangaySearchQuery}
-              keyboardType="numeric"
               autoFocus={false}
             />
+            {barangaySearchQuery.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => setBarangaySearchQuery('')}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={{ padding: 4 }}
+              >
+                <IconSymbol name="xmark" size={15} color="#94A3B8" />
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           <FlatList

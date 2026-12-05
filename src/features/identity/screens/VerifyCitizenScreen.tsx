@@ -98,7 +98,7 @@ export function VerifyCitizenScreen() {
               <VerificationReworkBanners appStatus={w.appStatus} appData={w.appData} />
 
               {/* BANNER CARD */}
-              {w.currentStep < 4 && (
+              {w.currentStep < 5 && (
                 <View
                   style={[
                     styles.bannerCard,
@@ -117,8 +117,8 @@ export function VerifyCitizenScreen() {
                 </View>
               )}
 
-              {/* STEP PROGRESS INDICATORS */}
-              {w.currentStep < 4 && (
+              {/* STEP PROGRESS INDICATORS (4 STEPS) */}
+              {w.currentStep < 5 && (
                 <View style={styles.stepIndicatorRow}>
                   <View style={styles.stepItem}>
                     <View
@@ -181,14 +181,42 @@ export function VerifyCitizenScreen() {
                       style={[
                         styles.stepCircle,
                         w.currentStep === 3 && styles.stepCircleActive,
+                        w.currentStep > 3 && styles.stepCircleCompleted,
                       ]}
                     >
-                      <Text style={[styles.stepNumber, w.currentStep === 3 && styles.stepNumberActive]}>
-                        3
-                      </Text>
+                      {w.currentStep > 3 ? (
+                        <IconSymbol name="checkmark.circle.fill" size={16} color="#FFFFFF" />
+                      ) : (
+                        <Text style={[styles.stepNumber, w.currentStep === 3 && styles.stepNumberActive]}>
+                          3
+                        </Text>
+                      )}
                     </View>
                     <Text style={[styles.stepLabel, w.currentStep === 3 && styles.stepLabelActive]}>
                       Valid ID
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.stepConnector,
+                      w.currentStep >= 4 && styles.stepConnectorActive,
+                    ]}
+                  />
+
+                  <View style={styles.stepItem}>
+                    <View
+                      style={[
+                        styles.stepCircle,
+                        w.currentStep === 4 && styles.stepCircleActive,
+                      ]}
+                    >
+                      <Text style={[styles.stepNumber, w.currentStep === 4 && styles.stepNumberActive]}>
+                        4
+                      </Text>
+                    </View>
+                    <Text style={[styles.stepLabel, w.currentStep === 4 && styles.stepLabelActive]}>
+                      Facial
                     </Text>
                   </View>
                 </View>
@@ -270,8 +298,31 @@ export function VerifyCitizenScreen() {
                 />
               )}
 
-              {/* STEP 3: GOVERNMENT ID, BIOMETRICS & REVIEW DOSSIER */}
-              {w.currentStep === 3 &&
+              {/* STEP 3: VALID ID & SIGNATURE */}
+              {w.currentStep === 3 && (
+                <VerificationDocStep
+                  selectedIdType={w.selectedIdType}
+                  setSelectedIdType={w.setSelectedIdType}
+                  isIdTypeDropdownOpen={w.isIdTypeDropdownOpen}
+                  setIsIdTypeDropdownOpen={w.setIsIdTypeDropdownOpen}
+                  idNumber={w.idNumber}
+                  setIdNumber={w.setIdNumber}
+                  clearFieldError={w.clearFieldError}
+                  idImageUri={w.idImageUri}
+                  idBackImageUri={w.idBackImageUri}
+                  signatureUri={w.signatureUri}
+                  onOpenPhotoPicker={w.handleOpenPhotoPicker}
+                  onRemovePhoto={w.handleRemovePhoto}
+                  onOpenSignaturePad={() => w.setIsSignaturePadOpen(true)}
+                  onAutofillPhilSys={w.handleAutofillPhilSys}
+                  onBack={() => w.setCurrentStep(2)}
+                  onNext={w.handleNextStep3}
+                  isDarkMode={isDarkMode}
+                />
+              )}
+
+              {/* STEP 4: FACIAL RECOGNITION & REVIEW */}
+              {w.currentStep === 4 &&
                 (showReviewStep ? (
                   <VerificationReviewStep
                     firstName={w.firstName}
@@ -306,41 +357,19 @@ export function VerifyCitizenScreen() {
                     isDarkMode={isDarkMode}
                   />
                 ) : (
-                  <>
-                    <VerificationDocStep
-                      selectedIdType={w.selectedIdType}
-                      setSelectedIdType={w.setSelectedIdType}
-                      isIdTypeDropdownOpen={w.isIdTypeDropdownOpen}
-                      setIsIdTypeDropdownOpen={w.setIsIdTypeDropdownOpen}
-                      idNumber={w.idNumber}
-                      setIdNumber={w.setIdNumber}
-                      clearFieldError={w.clearFieldError}
-                      idImageUri={w.idImageUri}
-                      idBackImageUri={w.idBackImageUri}
-                      signatureUri={w.signatureUri}
-                      onOpenPhotoPicker={w.handleOpenPhotoPicker}
-                      onRemovePhoto={w.handleRemovePhoto}
-                      onOpenSignaturePad={() => w.setIsSignaturePadOpen(true)}
-                      onAutofillPhilSys={w.handleAutofillPhilSys}
-                      onBack={() => w.setCurrentStep(2)}
-                      onNext={() => setShowReviewStep(true)}
-                      isDarkMode={isDarkMode}
-                    />
-
-                    <LivenessSelfieStep
-                      selfieImageUri={w.selfieImageUri}
-                      photo1x1Uri={w.photo1x1Uri}
-                      onOpenPhotoPicker={w.handleOpenPhotoPicker}
-                      onRemovePhoto={w.handleRemovePhoto}
-                      onBack={() => w.setCurrentStep(2)}
-                      onNext={() => setShowReviewStep(true)}
-                      isDarkMode={isDarkMode}
-                    />
-                  </>
+                  <LivenessSelfieStep
+                    selfieImageUri={w.selfieImageUri}
+                    photo1x1Uri={w.photo1x1Uri}
+                    onOpenPhotoPicker={w.handleOpenPhotoPicker}
+                    onRemovePhoto={w.handleRemovePhoto}
+                    onBack={() => w.setCurrentStep(3)}
+                    onNext={() => w.handleNextStep4(() => setShowReviewStep(true))}
+                    isDarkMode={isDarkMode}
+                  />
                 ))}
 
-              {/* STEP 4: SUCCESS / CONFIRMATION */}
-              {w.currentStep === 4 && (
+              {/* STEP 5: SUCCESS / CONFIRMATION */}
+              {w.currentStep === 5 && (
                 <VerificationSuccessStep
                   firstName={w.firstName}
                   lastName={w.lastName}

@@ -10,7 +10,7 @@ import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { modalBackdrop } from '@/src/styles';
 import { styles } from '../styles/VerifyCitizenScreen.styles';
 
-export type PhotoPickerTarget = 'id' | 'selfie' | 'photo1x1' | 'signature';
+export type PhotoPickerTarget = 'id' | 'idBack' | 'selfie' | 'photo1x1' | 'signature';
 
 export interface PhotoSourcePickerModalProps {
   visible: boolean;
@@ -48,7 +48,9 @@ export function PhotoSourcePickerModal({
           <View style={styles.pickerModalHeader}>
             <Text style={[styles.pickerModalTitle, isDarkMode && { color: '#FFFFFF' }]}>
               {target === 'id'
-                ? 'Attach Valid ID Photo'
+                ? 'Attach Front of ID Photo'
+                : target === 'idBack'
+                ? 'Attach Back of ID Photo'
                 : target === 'selfie'
                 ? 'Facial Liveness Selfie'
                 : target === 'photo1x1'
@@ -65,7 +67,9 @@ export function PhotoSourcePickerModal({
 
           <Text style={[styles.pickerModalSubtitle, isDarkMode && { color: '#94A3B8' }]}>
             {target === 'id'
-              ? 'Select how you want to upload your government-issued ID'
+              ? 'Select how you want to upload the front of your government-issued ID'
+              : target === 'idBack'
+              ? 'Select how you want to upload the back of your ID (barcode / address)'
               : target === 'selfie'
               ? 'Take a clear selfie to match your registered face biometrics'
               : target === 'photo1x1'

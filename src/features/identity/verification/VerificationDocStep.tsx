@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { styles } from '../styles/VerifyCitizenScreen.styles';
 import {
@@ -27,8 +28,8 @@ export interface VerificationDocStepProps {
   idImageUri: string | null;
   idBackImageUri?: string | null;
   signatureUri: string | null;
-  onOpenPhotoPicker: (target: 'id' | 'selfie' | 'photo1x1' | 'signature') => void;
-  onRemovePhoto: (target: 'id' | 'selfie' | 'photo1x1' | 'signature') => void;
+  onOpenPhotoPicker: (target: 'id' | 'idBack' | 'selfie' | 'photo1x1' | 'signature') => void;
+  onRemovePhoto: (target: 'id' | 'idBack' | 'selfie' | 'photo1x1' | 'signature') => void;
   onOpenSignaturePad: () => void;
   onAutofillPhilSys?: (data: PhilSysParsedData) => void;
   onBack: () => void;
@@ -289,6 +290,22 @@ export function VerificationDocStep({
                   <IconSymbol name="checkmark.circle.fill" size={16} color="#10B981" />
                   <Text style={styles.photoStatusText}>Back ID Photo Attached</Text>
                 </View>
+                <View style={styles.photoActionsRow}>
+                  <TouchableOpacity
+                    style={[styles.photoActionBtn, isDarkMode && { backgroundColor: '#1E293B', borderColor: '#334155' }]}
+                    onPress={() => onOpenPhotoPicker('idBack')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.photoActionBtnText}>Change</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.photoActionBtn, styles.photoRemoveBtn, isDarkMode && { backgroundColor: '#3F1515', borderColor: '#7F1D1D' }]}
+                    onPress={() => onRemovePhoto('idBack')}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={[styles.photoActionBtnText, styles.photoRemoveBtnText]}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
           ) : (
@@ -297,7 +314,7 @@ export function VerificationDocStep({
                 styles.uploadBox,
                 isDarkMode && { backgroundColor: '#152238', borderColor: dmBorder },
               ]}
-              onPress={() => onOpenPhotoPicker('id')}
+              onPress={() => onOpenPhotoPicker('idBack')}
               activeOpacity={0.8}
             >
               <IconSymbol
@@ -307,6 +324,9 @@ export function VerificationDocStep({
               />
               <Text style={[styles.uploadTitle, { color: dmText }]}>
                 Capture Back of ID (Barcode / Address)
+              </Text>
+              <Text style={[styles.uploadSubtitle, isDarkMode && { color: '#94A3B8' }]}>
+                Ensure barcode and address details on the back are clearly legible
               </Text>
             </TouchableOpacity>
           )}
@@ -322,7 +342,21 @@ export function VerificationDocStep({
         {signatureUri ? (
           <View style={[styles.photoPreviewCard, isDarkMode && { backgroundColor: '#1C2541', borderColor: '#10B981' }]}>
             <View style={styles.signaturePreviewBox}>
-              <Image source={{ uri: signatureUri }} style={styles.signatureImage} resizeMode="contain" />
+              {signatureUri.startsWith('data:image/svg+xml') ? (
+                <SvgXml
+                  xml={(() => {
+                    try {
+                      return decodeURIComponent(signatureUri.split(',')[1] || '');
+                    } catch {
+                      return '';
+                    }
+                  })()}
+                  width="100%"
+                  height="100%"
+                />
+              ) : (
+                <Image source={{ uri: signatureUri }} style={styles.signatureImage} resizeMode="contain" />
+              )}
             </View>
             <View style={[styles.photoPreviewFooter, isDarkMode && { backgroundColor: '#152238', borderTopColor: '#1C2541' }]}>
               <View style={styles.photoStatusBadge}>
@@ -401,7 +435,7 @@ export function VerificationDocStep({
           onPress={onNext}
           activeOpacity={0.85}
         >
-          <Text style={styles.primaryButtonText}>Next: Biometrics</Text>
+          <Text style={styles.primaryButtonText}>Next: Facial Recognition</Text>
         </TouchableOpacity>
       </View>
 

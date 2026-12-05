@@ -129,29 +129,31 @@ export function SignaturePadModal({
             ) : null}
           </View>
 
-          <View style={localStyles.buttonRow}>
-            <TouchableOpacity
-              style={[localStyles.btnSecondary, isDarkMode && { backgroundColor: '#152238', borderColor: '#334155' }]}
-              onPress={handleClear}
-              activeOpacity={0.8}
-            >
-              <IconSymbol name="trash" size={16} color={isDarkMode ? '#CBD5E1' : '#475569'} />
-              <Text style={[localStyles.btnSecondaryText, isDarkMode && { color: '#CBD5E1' }]}>Clear</Text>
-            </TouchableOpacity>
-
-            {onUploadPhotoInstead ? (
+          <View style={localStyles.actionsContainer}>
+            <View style={localStyles.secondaryRow}>
               <TouchableOpacity
                 style={[localStyles.btnSecondary, isDarkMode && { backgroundColor: '#152238', borderColor: '#334155' }]}
-                onPress={() => {
-                  onClose();
-                  onUploadPhotoInstead();
-                }}
+                onPress={handleClear}
                 activeOpacity={0.8}
               >
-                <IconSymbol name="photo.fill" size={16} color={isDarkMode ? '#38BDF8' : '#0284C7'} />
-                <Text style={[localStyles.btnSecondaryText, isDarkMode && { color: '#38BDF8' }]}>Upload Photo</Text>
+                <IconSymbol name="trash" size={16} color={isDarkMode ? '#CBD5E1' : '#475569'} />
+                <Text style={[localStyles.btnSecondaryText, isDarkMode && { color: '#CBD5E1' }]}>Clear</Text>
               </TouchableOpacity>
-            ) : null}
+
+              {onUploadPhotoInstead ? (
+                <TouchableOpacity
+                  style={[localStyles.btnSecondary, isDarkMode && { backgroundColor: '#152238', borderColor: '#334155' }]}
+                  onPress={() => {
+                    onClose();
+                    onUploadPhotoInstead();
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <IconSymbol name="photo.fill" size={16} color={isDarkMode ? '#38BDF8' : '#0284C7'} />
+                  <Text style={[localStyles.btnSecondaryText, isDarkMode && { color: '#38BDF8' }]}>Upload Photo</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
 
             <TouchableOpacity
               style={[
@@ -238,21 +240,25 @@ const localStyles = StyleSheet.create({
     borderColor: '#CBD5E1',
     marginTop: 8,
   },
-  buttonRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
+  actionsContainer: {
     marginTop: 16,
+    gap: 10,
+  },
+  secondaryRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
   btnSecondary: {
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 10,
+    flex: 1,
+    height: 44,
+    paddingHorizontal: 12,
+    borderRadius: 12,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
     borderColor: '#E2E8F0',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
   },
   btnSecondaryText: {
@@ -261,14 +267,14 @@ const localStyles = StyleSheet.create({
     color: '#475569',
   },
   btnPrimary: {
-    paddingVertical: 10,
+    width: '100%',
+    height: 48,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: '#0284C7',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minWidth: 130,
+    gap: 8,
     justifyContent: 'center',
   },
   btnPrimaryText: {

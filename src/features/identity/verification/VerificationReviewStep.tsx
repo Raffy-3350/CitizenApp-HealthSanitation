@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { styles } from '../styles/VerifyCitizenScreen.styles';
 import { CITY_NAME, CITY_SHORT, resolveCitizenCategory } from './types';
@@ -37,7 +38,7 @@ export interface VerificationReviewStepProps {
   isSubmitting: boolean;
   onSubmit: () => void;
   onBack: () => void;
-  onEditStep: (step: 1 | 2 | 3) => void;
+  onEditStep: (step: 1 | 2 | 3 | 4) => void;
   isDarkMode: boolean;
 }
 
@@ -199,7 +200,23 @@ export function VerificationReviewStep({
 
           {signatureUri ? (
             <View style={localStyles.thumbnailItem}>
-              <Image source={{ uri: signatureUri }} style={localStyles.thumbnailImage} resizeMode="contain" />
+              {signatureUri.startsWith('data:image/svg+xml') ? (
+                <View style={[localStyles.thumbnailImage, { backgroundColor: '#FFFFFF', padding: 4 }]}>
+                  <SvgXml
+                    xml={(() => {
+                      try {
+                        return decodeURIComponent(signatureUri.split(',')[1] || '');
+                      } catch {
+                        return '';
+                      }
+                    })()}
+                    width="100%"
+                    height="100%"
+                  />
+                </View>
+              ) : (
+                <Image source={{ uri: signatureUri }} style={localStyles.thumbnailImage} resizeMode="contain" />
+              )}
               <Text style={localStyles.thumbnailLabel}>Signature</Text>
             </View>
           ) : null}
@@ -235,6 +252,7 @@ export function VerificationReviewStep({
         <TouchableOpacity
           style={[
             styles.primaryButton,
+            { paddingHorizontal: 14 },
             (!hasAgreedToPrivacy || isSubmitting) && styles.buttonDisabled,
           ]}
           onPress={onSubmit}
@@ -244,12 +262,12 @@ export function VerificationReviewStep({
           {isSubmitting ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.primaryButtonText}>
+            <Text style={styles.primaryButtonText} numberOfLines={1}>
               {appStatus === 'Returned_For_Correction'
-                ? 'Resubmit Corrected Application'
+                ? 'Resubmit Corrected'
                 : appStatus === 'Rejected'
-                ? 'Submit New Verification / Appeal'
-                : 'Confirm & Submit Verification'}
+                ? 'Submit Re-application'
+                : 'Confirm & Submit'}
             </Text>
           )}
         </TouchableOpacity>
