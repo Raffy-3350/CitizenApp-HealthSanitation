@@ -16,7 +16,7 @@ function createMockDeps(overrides: {
   deps: CitizenHealthDeps;
   calls: {
     listCitizenId?: number;
-    created?: Array<{ kind: string; citizenUserId: number; payload: any }>;
+    created: Array<{ kind: string; citizenUserId: number; payload: any }>;
   };
 } {
   const calls: {

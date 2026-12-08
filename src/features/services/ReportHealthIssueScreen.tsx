@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import React, { useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -43,24 +44,23 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
     setIncidentLocation('Current device location');
   };
 
-  const handleSubmit = () => {
-    addHealthRecord({
-      category: 'FILED REPORT',
-      title: issueType || 'Health & Sanitation Report',
-      description: description.trim() || `Priority: ${urgency} — reported to Caloocan Health & Sanitation`,
-      address: incidentLocation.trim() || 'Caloocan City',
-      certificateSubject: issueType || 'Community Health Report',
-      certificateType: 'Caloocan Health & Sanitation Team',
-    });
-
-    if (__DEV__) {
-      console.log('Health issue report submitted:', {
-        issueType,
-        hasAttachment: Boolean(attachment),
-        urgency,
+  const handleSubmit = async () => {
+    try {
+      await addHealthRecord({
+        category: 'FILED REPORT',
+        title: issueType || 'Health & Sanitation Report',
+        description: description.trim() || `Priority: ${urgency} — reported to Caloocan Health & Sanitation`,
+        address: incidentLocation.trim() || 'Caloocan City',
+        certificateSubject: issueType || 'Community Health Report',
+        certificateType: 'Caloocan Health & Sanitation Team',
       });
+      onClose?.();
+    } catch (err: any) {
+      Alert.alert(
+        'Submission Failed',
+        err?.message || 'Only verified citizens can submit Health & Sanitation reports.'
+      );
     }
-    onClose?.();
   };
 
   return (

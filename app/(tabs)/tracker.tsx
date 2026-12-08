@@ -1,9 +1,9 @@
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
-import { useHealthRecords } from '@/src/services/health-records-store';
+import { useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Pressable,
     ScrollView,
@@ -37,10 +37,14 @@ export default function TrackerScreen() {
   const router = useRouter();
   const { isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
-  const transactions = useHealthRecords();
+  const { records: transactions, refresh: refreshHealth } = useHealthRecordsState();
   const [selectedStatus, setSelectedStatus] = useState<StatusSegment>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('ALL');
+
+  useEffect(() => {
+    void refreshHealth();
+  }, [refreshHealth]);
 
   const statusCounts = useMemo(() => {
     const inReview = transactions.filter((t) =>

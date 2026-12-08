@@ -6,6 +6,7 @@ import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/dat
 import { BlurView } from 'expo-blur';
 import React, { useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -86,30 +87,25 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
     if (pickerMode === 'scheduleTime') setScheduleTime(value);
   };
 
-  const handleSubmit = () => {
-    addHealthRecord({
-      category: 'WASTEWATER SERVICE',
-      title: serviceType || 'Wastewater Service Request',
-      description: `Tank size: ${tankSize || 'Standard'} — scheduled wastewater assistance`,
-      address: locationAddress.trim() || 'Caloocan City',
-      fee: '₱1,200.00',
-      certificateSubject: serviceType || 'Wastewater Service',
-      certificateType: 'Caloocan City Sanitation Services',
-      certificateDate: (scheduleDate || new Date()).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-    });
-
-    if (__DEV__) {
-      console.log('Wastewater service request submitted:', {
-        serviceType,
-        tankSize,
-        estimatedCost: '₱1,200.00',
+  const handleSubmit = async () => {
+    try {
+      await addHealthRecord({
+        category: 'WASTEWATER SERVICE',
+        title: serviceType || 'Wastewater Service Request',
+        description: `Tank size: ${tankSize || 'Standard'} — scheduled wastewater assistance`,
+        address: locationAddress.trim() || 'Caloocan City',
+        fee: '₱1,200.00',
+        certificateSubject: serviceType || 'Wastewater Service',
+        certificateType: serviceType || 'desludging',
+        certificateDate: (scheduleDate || new Date()).toISOString().slice(0, 10),
       });
+      onClose?.();
+    } catch (err: any) {
+      Alert.alert(
+        'Request Failed',
+        err?.message || 'Only verified citizens can submit wastewater service requests.'
+      );
     }
-    onClose?.();
   };
 
   const pickerValue = pickerMode === 'maintenanceDate'

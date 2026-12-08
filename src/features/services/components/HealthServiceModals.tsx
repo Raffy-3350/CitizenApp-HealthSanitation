@@ -112,35 +112,29 @@ export function BookAppointmentModal({
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!healthCenter || !serviceType || !appointmentDate || !appointmentTime) {
       setAppointmentError("Please select a health center, service, date, and time.");
       return;
     }
 
-    addHealthRecord({
-      category: "APPOINTMENT",
-      title: serviceType,
-      description: reason.trim() || `Appointment at ${healthCenter}${preferredDoctor ? ` with ${preferredDoctor}` : ""}`,
-      address: healthCenter,
-      certificateSubject: serviceType,
-      certificateType: healthCenter,
-      certificateDate: appointmentDate.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }),
-    });
-
-    if (__DEV__) {
-      console.log("Appointment booking:", {
-        healthCenter,
-        serviceType,
-        date: appointmentDate?.toISOString() || null,
-        time: appointmentTime?.toISOString() || null,
+    setAppointmentError("");
+    try {
+      await addHealthRecord({
+        category: "APPOINTMENT",
+        title: serviceType,
+        description: reason.trim() || `Appointment at ${healthCenter}${preferredDoctor ? ` with ${preferredDoctor}` : ""}`,
+        address: healthCenter,
+        certificateSubject: serviceType,
+        certificateType: healthCenter,
+        certificateDate: appointmentDate.toISOString().slice(0, 10),
       });
+      onClose();
+    } catch (err: any) {
+      const msg = err?.message || "Unable to book appointment. Verified citizen account required.";
+      setAppointmentError(msg);
+      Alert.alert("Booking Failed", msg);
     }
-    onClose();
   };
 
   return (
@@ -374,26 +368,24 @@ export function ApplySanitationPermitModal({
     }
   };
 
-  const handleSubmit = () => {
-    addHealthRecord({
-      category: "SANITATION PERMIT",
-      title: businessName.trim() || "Sanitation Permit Application",
-      description: `${businessCategory || "Business"} sanitation permit application (${paymentMethod || "Pending payment"})`,
-      address: businessAddress.trim() || "Caloocan City",
-      fee: "₱500.00",
-      certificateSubject: businessName.trim() || "Sanitation Permit",
-      certificateType: businessCategory || "Sanitation Establishment",
-    });
-
-    if (__DEV__) {
-      console.log("Sanitation permit application submitted:", {
-        businessCategory,
-        requirementCount: Object.keys(uploadedRequirements).length,
-        permitFee: "₱500.00",
-        paymentMethod,
+  const handleSubmit = async () => {
+    try {
+      await addHealthRecord({
+        category: "SANITATION PERMIT",
+        title: businessName.trim() || "Sanitation Permit Application",
+        description: `${businessCategory || "Business"} sanitation permit application (${paymentMethod || "Pending payment"})`,
+        address: businessAddress.trim() || "Caloocan City",
+        fee: "₱500.00",
+        certificateSubject: businessName.trim() || "Sanitation Permit",
+        certificateType: businessCategory || "Sanitation Establishment",
       });
+      onClose();
+    } catch (err: any) {
+      Alert.alert(
+        "Submission Failed",
+        err?.message || "Only verified citizens can submit sanitation permit applications."
+      );
     }
-    onClose();
   };
 
   return (

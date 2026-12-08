@@ -1,9 +1,10 @@
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
-import { HealthCategory, useHealthRecords } from '@/src/services/health-records-store';
+import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
+import { HealthCategory, useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -63,8 +64,12 @@ export default function HealthIndexRoute() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isDarkMode } = useTheme();
-  const records = useHealthRecords();
+  const { records, accessState, error, refresh } = useHealthRecordsState();
   const dm = isDarkMode;
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -91,6 +96,12 @@ export default function HealthIndexRoute() {
           Caloocan City Health Office services, permits, and verified records.
         </Text>
       </View>
+
+      <HealthVerificationGateCard
+        accessState={accessState}
+        error={error}
+        onRetry={refresh}
+      />
 
       {HUB_ITEMS.map((item) => {
         const count = counts[item.category] || 0;

@@ -1,10 +1,12 @@
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
-import { HealthCategory, useHealthRecords } from '@/src/services/health-records-store';
+import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
+import { HealthCategory, useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -39,8 +41,18 @@ export function HealthServiceWorkspaceScreen({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isDarkMode } = useTheme();
-  const allRecords = useHealthRecords();
+  const {
+    records: allRecords,
+    loading,
+    accessState,
+    error,
+    refresh,
+  } = useHealthRecordsState();
   const [isModalVisible, setIsModalVisible] = useState(false);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const records = useMemo(
     () => allRecords.filter((item) => item.category === category),
@@ -59,6 +71,19 @@ export function HealthServiceWorkspaceScreen({
 
   const cleanCtaLabel = actionButtonLabel.replace(/^\+\s*/, '').trim();
   const dm = isDarkMode;
+  const isBlocked = accessState === 'unverified' || accessState === 'unauthenticated';
+
+  const handlePrimaryAction = () => {
+    if (accessState === 'unverified') {
+      router.push('/(auth)/verify-citizen' as any);
+      return;
+    }
+    if (accessState === 'unauthenticated') {
+      router.push('/(auth)/login' as any);
+      return;
+    }
+    setIsModalVisible(true);
+  };
 
   return (
     <View style={[styles.container, dm && { backgroundColor: '#0B132B' }]}>
@@ -144,15 +169,29 @@ export function HealthServiceWorkspaceScreen({
 
         {/* Primary Action Button */}
         <TouchableOpacity
-          style={[styles.primaryCta, { backgroundColor: accentColor }]}
-          onPress={() => setIsModalVisible(true)}
+          style={[styles.primaryCta, { backgroundColor: accentColor, opacity: isBlocked ? 0.72 : 1 }]}
+          onPress={handlePrimaryAction}
           activeOpacity={0.85}
         >
-          <Ionicons name="add-circle-outline" size={20} color={ctaTextColor} />
+          <Ionicons
+            name={isBlocked ? 'shield-checkmark-outline' : 'add-circle-outline'}
+            size={20}
+            color={ctaTextColor}
+          />
           <Text style={[styles.primaryCtaText, { color: ctaTextColor }]}>
-            {cleanCtaLabel}
+            {accessState === 'unverified'
+              ? 'Verify Citizen Account to Submit'
+              : accessState === 'unauthenticated'
+                ? 'Sign In to Submit'
+                : cleanCtaLabel}
           </Text>
         </TouchableOpacity>
+
+        <HealthVerificationGateCard
+          accessState={accessState}
+          error={error}
+          onRetry={refresh}
+        />
 
         {/* Records Section Header */}
         <View style={styles.sectionHeader}>
@@ -161,7 +200,19 @@ export function HealthServiceWorkspaceScreen({
           </Text>
         </View>
 
-        {records.length === 0 ? (
+        {loading && records.length === 0 ? (
+          <View
+            style={[
+              styles.emptyCard,
+              dm && { backgroundColor: '#1C2541', borderColor: '#3A506B' },
+            ]}
+          >
+            <ActivityIndicator size="small" color={accentColor} />
+            <Text style={[styles.emptySub, dm && { color: '#94A3B8' }, { marginTop: 10 }]}>
+              Syncing your verified Health & Sanitation records...
+            </Text>
+          </View>
+        ) : records.length === 0 ? (
           <View
             style={[
               styles.emptyCard,
