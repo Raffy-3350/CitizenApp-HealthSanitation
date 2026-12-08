@@ -3,8 +3,9 @@ import { useTheme } from '@/src/context/ThemeContext';
 import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
 import { HealthCategory, useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -67,9 +68,11 @@ export default function HealthIndexRoute() {
   const { records, accessState, error, refresh } = useHealthRecordsState();
   const dm = isDarkMode;
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {};

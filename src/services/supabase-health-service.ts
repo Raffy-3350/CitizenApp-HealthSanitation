@@ -39,6 +39,7 @@ export interface NewHealthRecordInput {
   certificateSubject?: string;
   certificateType?: string;
   certificateDate?: string;
+  appointmentTime?: string;
 }
 
 export type HealthAccessErrorCode =

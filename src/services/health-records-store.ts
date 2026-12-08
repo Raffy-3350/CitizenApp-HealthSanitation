@@ -45,6 +45,8 @@ export function registerHealthTokenProvider(provider: () => string | null): void
   tokenProvider = provider;
 }
 
+let storeGeneration = 0;
+
 let storeState: HealthRecordsStoreState = {
   records: [],
   loading: false,
@@ -83,6 +85,7 @@ export function getHealthRecordsState(): HealthRecordsStoreState {
 }
 
 export function clearHealthRecords(): void {
+  storeGeneration += 1;
   setState({
     records: [],
     loading: false,
@@ -107,6 +110,7 @@ function mapErrorToState(err: unknown): { accessState: HealthAccessState; messag
 }
 
 export async function refreshHealthRecords(deps?: RefreshHealthRecordsDeps): Promise<void> {
+  const requestGen = ++storeGeneration;
   setState({
     ...storeState,
     loading: true,
@@ -119,6 +123,7 @@ export async function refreshHealthRecords(deps?: RefreshHealthRecordsDeps): Pro
       deps?.fetchRecords ??
       (() => fetchVerifiedCitizenHealthRecords({ token: tokenProvider() }));
     const fetched = await fetcher();
+    if (requestGen !== storeGeneration) return;
     setState({
       records: fetched.map(toHealthTransaction),
       loading: false,
@@ -126,6 +131,7 @@ export async function refreshHealthRecords(deps?: RefreshHealthRecordsDeps): Pro
       error: null,
     });
   } catch (err) {
+    if (requestGen !== storeGeneration) return;
     const { accessState, message } = mapErrorToState(err);
     setState({
       records: accessState === 'unauthenticated' || accessState === 'unverified' ? [] : storeState.records,

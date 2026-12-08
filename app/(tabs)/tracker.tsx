@@ -1,9 +1,11 @@
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
+import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
 import { useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
     Pressable,
     ScrollView,
@@ -37,14 +39,21 @@ export default function TrackerScreen() {
   const router = useRouter();
   const { isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
-  const { records: transactions, refresh: refreshHealth } = useHealthRecordsState();
+  const {
+    records: transactions,
+    accessState,
+    error,
+    refresh: refreshHealth,
+  } = useHealthRecordsState();
   const [selectedStatus, setSelectedStatus] = useState<StatusSegment>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('ALL');
 
-  useEffect(() => {
-    void refreshHealth();
-  }, [refreshHealth]);
+  useFocusEffect(
+    useCallback(() => {
+      void refreshHealth();
+    }, [refreshHealth])
+  );
 
   const statusCounts = useMemo(() => {
     const inReview = transactions.filter((t) =>
@@ -211,7 +220,13 @@ export default function TrackerScreen() {
           })}
         </ScrollView>
 
-        {visibleTransactions.length === 0 ? (
+        <HealthVerificationGateCard
+          accessState={accessState}
+          error={error}
+          onRetry={refreshHealth}
+        />
+
+        {accessState !== 'unverified' && accessState !== 'unauthenticated' && visibleTransactions.length === 0 ? (
           <View style={[styles.emptyCard, isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' }]}>
             <IconSymbol name="doc.text.fill" size={28} color={isDarkMode ? '#64748B' : '#94A3B8'} />
             <Text style={[styles.emptyTitle, isDarkMode && { color: '#F8FAFC' }]}>

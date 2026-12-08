@@ -9,7 +9,11 @@ declare const Deno: {
   serve: (handler: (req: Request) => Response | Promise<Response>) => void;
 };
 
-function createSupabaseRestRepo(supabaseUrl: string, serviceRoleKey: string): CitizenHealthRepository {
+function createSupabaseRestRepo(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  dbEncryptionKey?: string
+): CitizenHealthRepository {
   const restBase = `${supabaseUrl.replace(/\/+$/, '')}/rest/v1`;
   const baseHeaders = {
     apikey: serviceRoleKey,
@@ -23,7 +27,10 @@ function createSupabaseRestRepo(supabaseUrl: string, serviceRoleKey: string): Ci
       method: 'GET',
       headers: baseHeaders,
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase SELECT ${table} failed (HTTP ${res.status}): ${errText}`);
+    }
     const data = await res.json().catch(() => []);
     return Array.isArray(data) ? data : [];
   }
@@ -36,9 +43,23 @@ function createSupabaseRestRepo(supabaseUrl: string, serviceRoleKey: string): Ci
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(data?.message || `Failed to insert into ${table}`);
+      throw new Error(data?.message || `Failed to insert into ${table} (HTTP ${res.status})`);
     }
     return Array.isArray(data) ? data[0] : data;
+  }
+
+  async function encryptPii(plaintext: string | null | undefined): Promise<string | null> {
+    if (!plaintext) return null;
+    if (!dbEncryptionKey) return plaintext;
+    const res = await fetch(`${restBase}/rpc/pgp_encrypt_val`, {
+      method: 'POST',
+      headers: baseHeaders,
+      body: JSON.stringify({ plaintext, secret_key: dbEncryptionKey }),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to encrypt PII column via pgp_encrypt_val (HTTP ${res.status})`);
+    }
+    return await res.json();
   }
 
   return {
@@ -49,7 +70,7 @@ function createSupabaseRestRepo(supabaseUrl: string, serviceRoleKey: string): Ci
         selectRows('permits', `citizen_user_id=eq.${id}&order=created_at.desc`),
         selectRows('service_requests', `citizen_user_id=eq.${id}&order=created_at.desc`),
         selectRows('children', `citizen_user_id=eq.${id}&select=id`),
-        selectRows('surveillance_intel_queue', `citizen_user_id=eq.${id}&order=created_at.desc`),
+        selectRows('surveillance_cases', `citizen_user_id=eq.${id}&order=created_at.desc`),
       ]);
 
       let immunizations: any[] = [];
@@ -75,6 +96,8 @@ function createSupabaseRestRepo(supabaseUrl: string, serviceRoleKey: string): Ci
         return Number(existing[0].id);
       }
 
+      const encryptedContact = (await encryptPii(citizen.phone)) || citizen.phone;
+
       const created = await insertRow('patients', {
         patient_id: `PAT-CTZ-${citizen.citizen_user_id}`,
         citizen_user_id: citizen.citizen_user_id,
@@ -82,7 +105,7 @@ function createSupabaseRestRepo(supabaseUrl: string, serviceRoleKey: string): Ci
         last_name: citizen.last_name,
         birth_date: citizen.birth_date,
         gender: citizen.gender,
-        contact: citizen.phone,
+        contact: encryptedContact,
         email: citizen.email || null,
         address: citizen.address,
         barangay: citizen.barangay,
@@ -93,26 +116,35 @@ function createSupabaseRestRepo(supabaseUrl: string, serviceRoleKey: string): Ci
     },
 
     async findDefaultActiveEmployeeId() {
-      const rows = await selectRows('employees', 'select=id&order=id.asc&limit=1');
+      const rows = await selectRows('employees', 'status=eq.Active&select=id&order=id.asc&limit=1');
       return rows.length > 0 && rows[0]?.id ? Number(rows[0].id) : null;
     },
 
     createAppointment: (row) => insertRow('appointments', row),
-    createPermit: (row) => insertRow('permits', row),
+    async createPermit(row) {
+      const encryptedContact = (await encryptPii(row.contact)) || row.contact;
+      const encryptedEmail = row.email ? await encryptPii(row.email) : null;
+      return insertRow('permits', {
+        ...row,
+        contact: encryptedContact,
+        email: encryptedEmail,
+      });
+    },
     createServiceRequest: (row) => insertRow('service_requests', row),
-    createFiledReport: (row) => insertRow('surveillance_intel_queue', row),
+    createFiledReport: (row) => insertRow('surveillance_cases', row),
   };
 }
 
 Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  const dbEncryptionKey = Deno.env.get('DB_ENCRYPTION_KEY') || undefined;
   const civentralApiBaseUrl =
     Deno.env.get('CIVENTRAL_API_BASE_URL') || 'https://civentral.tech/api/citizen';
   const civentralCitizenApiUrl =
     Deno.env.get('CIVENTRAL_CITIZEN_API_URL') || 'https://api-citizen.civentral.tech/api/citizen';
 
-  const repo = createSupabaseRestRepo(supabaseUrl, serviceRoleKey);
+  const repo = createSupabaseRestRepo(supabaseUrl, serviceRoleKey, dbEncryptionKey);
   return handleCitizenHealthRequest(req, {
     fetchFn: fetch,
     repo,

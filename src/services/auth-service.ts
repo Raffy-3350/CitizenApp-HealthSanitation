@@ -58,6 +58,12 @@ export class AuthService {
   }
 
   static setCurrentUser(data: { email?: string; phone?: string; citizen_user_id?: number; user?: any; token?: string }) {
+    const incomingId = data.citizen_user_id ?? data.user?.citizen_user_id ?? null;
+    if (incomingId && this.currentUserId && incomingId !== this.currentUserId) {
+      this.authToken = null;
+      this.currentUserData = null;
+      clearHealthRecords();
+    }
     this.isGuest = false;
     if (data.email) this.currentUserEmail = data.email;
     if (data.phone) this.currentUserPhone = data.phone;
@@ -237,17 +243,20 @@ export class AuthService {
         const userObj = json.user || json.data?.user || json.data;
         const userEmail = json.email || userObj?.email || identifier;
         const userId = json.citizen_user_id || userObj?.citizen_user_id || userObj?.id;
+        const sessionToken =
+          json.token || json.data?.token || json.session?.access_token || json.session?.refresh_token;
 
         AuthService.setCurrentUser({
           email: userEmail,
           citizen_user_id: userId,
           user: userObj,
+          token: sessionToken,
         });
 
         return {
           status: 'success',
           message: json.message || 'Login successful.',
-          token: json.token || json.data?.token || json.session?.refresh_token,
+          token: sessionToken,
           user: userObj,
           citizen_user_id: userId,
           email: userEmail,
@@ -310,15 +319,18 @@ export class AuthService {
       if (json.status === 'otp_required' || json.status === 'verification_required' || json.verification_required === true || json.status === 'success' || json.success === true) {
         const userId = json.citizen_user_id || json.data?.citizen_user_id;
         const userEmail = json.email || userData.email;
+        const sessionToken = json.token || json.data?.token;
 
         AuthService.setCurrentUser({
           email: userEmail,
           citizen_user_id: userId,
+          token: sessionToken,
         });
 
         return {
           status: (json.status === 'otp_required' || json.status === 'verification_required' || json.verification_required) ? 'otp_required' : 'success',
           message: json.message || 'Account created! Verification code sent to your email.',
+          token: sessionToken,
           citizen_user_id: userId,
           email: userEmail,
           data: json.data,
@@ -365,14 +377,17 @@ export class AuthService {
         const { json } = parseJsonResponse(text);
 
         if (json && (json.status === 'success' || json.success === true)) {
+          const verifiedToken =
+            json.token || json.reset_token || json.data?.token || json.data?.reset_token;
           AuthService.setCurrentUser({
             email: identifier,
+            token: verifiedToken,
           });
 
           return {
             status: 'success',
             message: json.message || 'Verification successful.',
-            token: json.token || json.reset_token || json.data?.token || json.data?.reset_token,
+            token: verifiedToken,
             data: json.data,
           };
         }

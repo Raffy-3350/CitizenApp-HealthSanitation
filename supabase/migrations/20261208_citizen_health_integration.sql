@@ -32,7 +32,7 @@ ALTER TABLE public.children
 CREATE INDEX IF NOT EXISTS idx_children_citizen_user_id
     ON public.children (citizen_user_id);
 
-ALTER TABLE public.surveillance_intel_queue
+ALTER TABLE public.surveillance_cases
     ADD COLUMN IF NOT EXISTS citizen_user_id BIGINT;
-CREATE INDEX IF NOT EXISTS idx_surveillance_intel_queue_citizen_user_id
-    ON public.surveillance_intel_queue (citizen_user_id);
+CREATE INDEX IF NOT EXISTS idx_surveillance_cases_citizen_user_id
+    ON public.surveillance_cases (citizen_user_id);

@@ -67,12 +67,13 @@ function parseTime(value: string): Date | null {
 function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
   const { isDarkMode } = useTheme();
   const [serviceType, setServiceType] = useState('');
-  const [locationAddress, setLocationAddress] = useState('123 Sampaguita St, Brgy. 7');
+  const [locationAddress, setLocationAddress] = useState('');
   const [tankSize, setTankSize] = useState('');
   const [maintenanceDate, setMaintenanceDate] = useState<Date | null>(null);
   const [scheduleDate, setScheduleDate] = useState<Date | null>(null);
   const [scheduleTime, setScheduleTime] = useState<Date | null>(null);
   const [pickerMode, setPickerMode] = useState<PickerMode | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const openPicker = (mode: PickerMode) => setPickerMode(mode);
 
@@ -88,6 +89,12 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    const d = scheduleDate || new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const localDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+    setIsSubmitting(true);
     try {
       await addHealthRecord({
         category: 'WASTEWATER SERVICE',
@@ -97,7 +104,7 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
         fee: '₱1,200.00',
         certificateSubject: serviceType || 'Wastewater Service',
         certificateType: serviceType || 'desludging',
-        certificateDate: (scheduleDate || new Date()).toISOString().slice(0, 10),
+        certificateDate: localDate,
       });
       onClose?.();
     } catch (err: any) {
@@ -105,6 +112,8 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
         'Request Failed',
         err?.message || 'Only verified citizens can submit wastewater service requests.'
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

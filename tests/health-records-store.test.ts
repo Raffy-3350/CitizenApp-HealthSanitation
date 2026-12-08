@@ -124,3 +124,25 @@ test('clearHealthRecords resets records and accessState to prevent cross-user le
   assert.deepEqual(getHealthRecords(), []);
   assert.equal(getHealthRecordsState().accessState, 'idle');
 });
+
+test('stale in-flight refreshHealthRecords does not overwrite state after clearHealthRecords (logout race)', async () => {
+  clearHealthRecords();
+  let resolveFetch!: (rows: HealthRecordDTO[]) => void;
+  const slowFetch = new Promise<HealthRecordDTO[]>((resolve) => {
+    resolveFetch = resolve;
+  });
+
+  const refreshPromise = refreshHealthRecords({
+    fetchRecords: () => slowFetch,
+  });
+
+  // User logs out while slow fetch is still in flight
+  clearHealthRecords();
+
+  // Slow fetch resolves afterwards with old user's records
+  resolveFetch([SAMPLE_RECORD]);
+  await refreshPromise;
+
+  assert.deepEqual(getHealthRecords(), []);
+  assert.equal(getHealthRecordsState().accessState, 'idle');
+});

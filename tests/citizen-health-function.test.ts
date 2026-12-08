@@ -56,7 +56,7 @@ function createMockDeps(overrides: {
 
   const fetchFn: typeof fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url.includes('profile.php')) {
+    if (url.endsWith('/profile') || url.includes('get-profile.php')) {
       return new Response(JSON.stringify(profileRes.body), {
         status: profileRes.status,
         headers: { 'Content-Type': 'application/json' },
@@ -328,4 +328,86 @@ test('POST with unsupported category returns 400 INVALID_REQUEST', async () => {
   const body = await res.json();
   assert.equal(res.status, 400);
   assert.equal(body.code, 'INVALID_REQUEST');
+});
+
+test('verification-status upstream 500 returns 502 UPSTREAM_ERROR instead of misleading 403', async () => {
+  const { deps } = createMockDeps({
+    verificationResponse: {
+      ok: false,
+      status: 500,
+      body: { status: 'error', message: 'Upstream failure' },
+    },
+  });
+  const req = new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+    method: 'GET',
+    headers: { 'x-citizen-token': 'valid-token' },
+  });
+  const res = await handleCitizenHealthRequest(req, deps);
+  const body = await res.json();
+  assert.equal(res.status, 502);
+  assert.equal(body.code, 'UPSTREAM_ERROR');
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
+});
+
+test('unexpected repository failure returns 500 JSON with CORS headers', async () => {
+  const { deps } = createMockDeps({
+    repo: {
+      async listOwnedRecords() {
+        throw new Error('Supabase REST 500');
+      },
+    },
+  });
+  const req = new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+    method: 'GET',
+    headers: { 'x-citizen-token': 'valid-token' },
+  });
+  const res = await handleCitizenHealthRequest(req, deps);
+  const body = await res.json();
+  assert.equal(res.status, 500);
+  assert.equal(body.status, 'error');
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
+});
+
+test('POST APPOINTMENT preserves client-selected appointmentTime and FILED REPORT writes surveillance_cases fields', async () => {
+  const { deps, calls } = createMockDeps();
+
+  const aptReq = new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-citizen-token': 'valid-token',
+    },
+    body: JSON.stringify({
+      category: 'APPOINTMENT',
+      title: 'Dental Checkup',
+      description: 'Tooth cleaning',
+      address: 'Barangay 171 Health Center',
+      certificateDate: '2026-12-20',
+      appointmentTime: '14:30:00',
+    }),
+  });
+  const aptRes = await handleCitizenHealthRequest(aptReq, deps);
+  assert.equal(aptRes.status, 201);
+  const aptCall = calls.created.find((c) => c.kind === 'appointment');
+  assert.equal(aptCall?.payload.appointment_time, '14:30:00');
+
+  const rptReq = new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-citizen-token': 'valid-token',
+    },
+    body: JSON.stringify({
+      category: 'FILED REPORT',
+      title: 'Dengue Cluster Alert',
+      description: 'Stagnant water behind market',
+      address: 'Barangay 171',
+    }),
+  });
+  const rptRes = await handleCitizenHealthRequest(rptReq, deps);
+  assert.equal(rptRes.status, 201);
+  const rptCall = calls.created.find((c) => c.kind === 'report');
+  assert.equal(rptCall?.payload.disease, 'Dengue Cluster Alert');
+  assert.equal(rptCall?.payload.reporting_facility, 'Citizen App');
+  assert.equal(rptCall?.payload.citizen_user_id, 42);
 });

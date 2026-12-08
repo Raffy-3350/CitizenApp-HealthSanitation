@@ -16,7 +16,7 @@ const REQUIRED_TABLES = [
   'permits',
   'service_requests',
   'children',
-  'surveillance_intel_queue',
+  'surveillance_cases',
 ];
 
 test('migration adds citizen_user_id column and index to all 6 health tables without loosening anon RLS', () => {

@@ -112,13 +112,21 @@ export function BookAppointmentModal({
     }
   };
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleSubmit = async () => {
+    if (isSubmitting) return;
     if (!healthCenter || !serviceType || !appointmentDate || !appointmentTime) {
       setAppointmentError("Please select a health center, service, date, and time.");
       return;
     }
 
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const localDate = `${appointmentDate.getFullYear()}-${pad(appointmentDate.getMonth() + 1)}-${pad(appointmentDate.getDate())}`;
+    const localTime = `${pad(appointmentTime.getHours())}:${pad(appointmentTime.getMinutes())}:00`;
+
     setAppointmentError("");
+    setIsSubmitting(true);
     try {
       await addHealthRecord({
         category: "APPOINTMENT",
@@ -127,13 +135,16 @@ export function BookAppointmentModal({
         address: healthCenter,
         certificateSubject: serviceType,
         certificateType: healthCenter,
-        certificateDate: appointmentDate.toISOString().slice(0, 10),
+        certificateDate: localDate,
+        appointmentTime: localTime,
       });
       onClose();
     } catch (err: any) {
       const msg = err?.message || "Unable to book appointment. Verified citizen account required.";
       setAppointmentError(msg);
       Alert.alert("Booking Failed", msg);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -368,7 +379,11 @@ export function ApplySanitationPermitModal({
     }
   };
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await addHealthRecord({
         category: "SANITATION PERMIT",
@@ -385,6 +400,8 @@ export function ApplySanitationPermitModal({
         "Submission Failed",
         err?.message || "Only verified citizens can submit sanitation permit applications."
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

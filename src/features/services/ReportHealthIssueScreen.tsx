@@ -44,7 +44,11 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
     setIncidentLocation('Current device location');
   };
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await addHealthRecord({
         category: 'FILED REPORT',
@@ -60,6 +64,8 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
         'Submission Failed',
         err?.message || 'Only verified citizens can submit Health & Sanitation reports.'
       );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

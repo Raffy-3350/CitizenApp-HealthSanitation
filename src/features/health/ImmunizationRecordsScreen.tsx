@@ -1,8 +1,12 @@
 import { useTheme } from '@/src/context/ThemeContext';
+import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
+import { useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { BlurView } from 'expo-blur';
-import React from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   SafeAreaView,
   ScrollView,
@@ -12,48 +16,10 @@ import {
   View,
 } from 'react-native';
 
-export type ImmunizationStatus = 'Completed' | 'Due';
-
-interface ImmunizationRecord {
-  id: number;
-  name: string;
-  isQrCertified: boolean;
-  status: ImmunizationStatus;
-  date: string;
-}
-
-interface ImmunizationProfile {
-  name: string;
-  cardType: string | null;
-  records: ImmunizationRecord[];
-}
-
 export interface ImmunizationRecordsScreenProps {
   visible?: boolean;
   onClose?: () => void;
 }
-
-const profiles: ImmunizationProfile[] = [
-  {
-    name: 'Pedro Garcia (Adult Profile)',
-    cardType: null,
-    records: [
-      { id: 1, name: 'COVID-19 Booster (Bivalent)', isQrCertified: true, status: 'Completed', date: 'Nov 14, 2025' },
-      { id: 2, name: 'Influenza (Quadrivalent)', isQrCertified: true, status: 'Completed', date: 'Sep 02, 2025' },
-      { id: 3, name: 'Tetanus Toxoid', isQrCertified: true, status: 'Completed', date: 'Jun 19, 2024' },
-      { id: 4, name: 'Hepatitis B Vaccine', isQrCertified: false, status: 'Due', date: 'Pending Schedule' },
-    ],
-  },
-  {
-    name: 'Sofia Garcia (Child, 2 yrs)',
-    cardType: 'Pediatric Card',
-    records: [
-      { id: 5, name: 'BCG (Tuberculosis)', isQrCertified: true, status: 'Completed', date: 'Aug 10, 2024' },
-      { id: 6, name: 'DPT 1st & 2nd Dose', isQrCertified: true, status: 'Completed', date: 'Jan 15, 2025' },
-      { id: 7, name: 'MMR Booster (Measles, Mumps)', isQrCertified: false, status: 'Due', date: 'July 28, 2026' },
-    ],
-  },
-];
 
 function ImmunizationContent({
   onClose,
@@ -63,11 +29,39 @@ function ImmunizationContent({
   compact?: boolean;
 }) {
   const { isDarkMode } = useTheme();
+  const { records: allRecords, loading, accessState, error, refresh } = useHealthRecordsState();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
+
+  const immunizationRecords = useMemo(
+    () => allRecords.filter((r) => r.category === 'IMMUNIZATION RECORD'),
+    [allRecords]
+  );
+
+  const isBlocked = accessState === 'unverified' || accessState === 'unauthenticated';
+
   return (
-    <SafeAreaView style={[styles.container, compact && styles.sheetContainer, isDarkMode && { backgroundColor: '#0B132B' }]}>
-      <View style={[styles.header, isDarkMode && { backgroundColor: '#1C2541', borderBottomColor: '#3A506B' }]}>
+    <SafeAreaView
+      style={[
+        styles.container,
+        compact && styles.sheetContainer,
+        isDarkMode && { backgroundColor: '#0B132B' },
+      ]}
+    >
+      <View
+        style={[
+          styles.header,
+          isDarkMode && { backgroundColor: '#1C2541', borderBottomColor: '#3A506B' },
+        ]}
+      >
         <View>
-          <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>Immunization Records</Text>
+          <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>
+            Immunization Records
+          </Text>
           <Text style={styles.subtitle}>Verified Health Passport</Text>
         </View>
         {onClose ? (
@@ -86,172 +80,234 @@ function ImmunizationContent({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {profiles.map((profile) => (
-          <View key={profile.name} style={styles.profileSection}>
-            <View style={styles.profileHeader}>
-              <Text style={[styles.profileName, isDarkMode && { color: '#F8FAFC' }]}>{profile.name}</Text>
-              {profile.cardType ? <Text style={styles.cardType}>{profile.cardType}</Text> : null}
-            </View>
+        <HealthVerificationGateCard
+          accessState={accessState}
+          error={error}
+          onRetry={refresh}
+        />
 
-            {profile.records.map((record) => {
-              const isCompleted = record.status === 'Completed';
-              const statusColor = isCompleted ? '#10B981' : '#F59E0B';
-              return (
-                <View key={record.id} style={[styles.vaccineCard, isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' }]}>
-                  <View style={styles.vaccineTopRow}>
-                    <Text style={[styles.vaccineName, isDarkMode && { color: '#F8FAFC' }]}>{record.name}</Text>
-                    {record.isQrCertified ? (
-                      <View style={styles.qrTag}>
-                        <Text style={styles.qrTagText}>QR Certified</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <View style={styles.vaccineBottomRow}>
-                    <View style={styles.statusDetails}>
-                      <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-                      <Text style={[styles.statusText, { color: statusColor }]}>{record.status}</Text>
-                      <Text style={styles.dateText}>• {record.date}</Text>
-                    </View>
-                    <Ionicons
-                      name={isCompleted ? 'checkmark-circle' : 'time-outline'}
-                      size={22}
-                      color={statusColor}
-                    />
+        {!isBlocked && loading && immunizationRecords.length === 0 ? (
+          <View
+            style={[
+              styles.emptyCard,
+              isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' },
+            ]}
+          >
+            <ActivityIndicator size="small" color="#F59E0B" />
+            <Text style={[styles.emptySub, isDarkMode && { color: '#94A3B8' }]}>
+              Loading your verified immunization records...
+            </Text>
+          </View>
+        ) : !isBlocked && immunizationRecords.length === 0 ? (
+          <View
+            style={[
+              styles.emptyCard,
+              isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' },
+            ]}
+          >
+            <Ionicons name="medkit-outline" size={28} color="#F59E0B" />
+            <Text style={[styles.emptyTitle, isDarkMode && { color: '#F8FAFC' }]}>
+              No Immunization Records Yet
+            </Text>
+            <Text style={[styles.emptySub, isDarkMode && { color: '#94A3B8' }]}>
+              Verified vaccination records administered by Caloocan City Health staff will appear here automatically.
+            </Text>
+          </View>
+        ) : (
+          immunizationRecords.map((record) => {
+            const isVerified = /verified|completed|approved/i.test(record.status);
+            const statusColor = isVerified ? '#10B981' : '#F59E0B';
+            return (
+              <View
+                key={record.id}
+                style={[
+                  styles.vaccineCard,
+                  isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' },
+                ]}
+              >
+                <View style={styles.vaccineTopRow}>
+                  <Text style={[styles.vaccineName, isDarkMode && { color: '#F8FAFC' }]}>
+                    {record.title}
+                  </Text>
+                  <View style={styles.qrTag}>
+                    <Text style={styles.qrTagText}>QR Certified</Text>
                   </View>
                 </View>
-              );
-            })}
-          </View>
-        ))}
+                <Text style={[styles.vaccineMeta, isDarkMode && { color: '#94A3B8' }]}>
+                  {record.address}
+                </Text>
+                <View style={styles.vaccineBottomRow}>
+                  <View style={styles.statusDetails}>
+                    <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                    <Text style={[styles.statusText, { color: statusColor }]}>{record.status}</Text>
+                    <Text style={styles.dateText}>• {record.certificateDate}</Text>
+                  </View>
+                  <Ionicons
+                    name={isVerified ? 'checkmark-circle' : 'time-outline'}
+                    size={22}
+                    color={statusColor}
+                  />
+                </View>
+              </View>
+            );
+          })
+        )}
       </ScrollView>
-
-      <View style={[styles.actionRow, isDarkMode && { backgroundColor: '#0B132B', borderTopColor: '#3A506B' }]}>
-        <TouchableOpacity style={styles.qrButton} activeOpacity={0.85}>
-          <Ionicons name="qr-code-outline" size={18} color="#FFFFFF" />
-          <Text style={styles.qrButtonText}>Digital Health QR</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.reminderButton, isDarkMode && { backgroundColor: '#334155' }]} activeOpacity={0.85}>
-          <Ionicons name="notifications-outline" size={18} color="#1E293B" />
-          <Text style={styles.reminderButtonText}>Set Reminders</Text>
-        </TouchableOpacity>
-      </View>
     </SafeAreaView>
   );
 }
 
 export function ImmunizationRecordsScreen({
-  visible,
+  visible = true,
   onClose,
 }: ImmunizationRecordsScreenProps) {
-  if (visible === undefined) {
-    return <ImmunizationContent onClose={onClose} />;
+  if (!onClose) {
+    return <ImmunizationContent />;
   }
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <View style={styles.overlay}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.modalOverlay}>
         <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
-        <ImmunizationContent onClose={onClose} compact />
+        <View style={styles.sheetWrapper}>
+          <ImmunizationContent onClose={onClose} compact />
+        </View>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
-  overlay: {
+  modalOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+  },
+  sheetWrapper: {
+    height: '86%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    overflow: 'hidden',
+  },
+  container: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
   },
   sheetContainer: {
-    flex: 1,
-    marginTop: '6%',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    overflow: 'hidden',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 14,
+    paddingVertical: 16,
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
-  title: { color: '#1E293B', fontSize: 24, fontWeight: '800' },
-  subtitle: { color: '#0EA5E9', fontSize: 13, fontWeight: '600', marginTop: 4 },
-  closeButton: { padding: 2 },
-  recordsScroll: { flex: 1 },
-  scrollContent: { padding: 20, paddingBottom: 16 },
-  profileSection: { marginBottom: 18 },
-  profileHeader: {
+  title: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  subtitle: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  closeButton: {
+    padding: 6,
+  },
+  recordsScroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 110,
+  },
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 24,
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  emptySub: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  vaccineCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 16,
+    marginBottom: 12,
+  },
+  vaccineTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    marginBottom: 10,
+    gap: 8,
   },
-  profileName: { flex: 1, color: '#1E293B', fontSize: 16, fontWeight: '800' },
-  cardType: { color: '#0EA5E9', fontSize: 11, fontWeight: '700' },
-  vaccineCard: {
-    padding: 16,
-    marginBottom: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 5,
-    elevation: 2,
+  vaccineName: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
   },
-  vaccineTopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  vaccineName: { flex: 1, color: '#1E293B', fontSize: 14, fontWeight: '800', lineHeight: 19 },
-  qrTag: { paddingHorizontal: 6, paddingVertical: 4, backgroundColor: '#DCFCE7', borderRadius: 4 },
-  qrTagText: { color: '#16A34A', fontSize: 10, fontWeight: '700' },
+  vaccineMeta: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 4,
+  },
+  qrTag: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  qrTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#059669',
+  },
   vaccineBottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 16,
+    marginTop: 12,
   },
-  statusDetails: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 7 },
-  statusDot: { width: 9, height: 9, borderRadius: 5 },
-  statusText: { fontSize: 12, fontWeight: '800' },
-  dateText: { color: '#64748B', fontSize: 12, flexShrink: 1 },
-  actionRow: { flexDirection: 'row', gap: 12, padding: 16, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
-  qrButton: {
-    flex: 1,
-    minHeight: 48,
+  statusDetails: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    backgroundColor: '#0EA5E9',
-    borderRadius: 8,
+    gap: 6,
   },
-  qrButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800', textAlign: 'center' },
-  reminderButton: {
-    flex: 1,
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    backgroundColor: '#E2E8F0',
-    borderRadius: 8,
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  reminderButtonText: { color: '#1E293B', fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  statusText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  dateText: {
+    fontSize: 12,
+    color: '#64748B',
+  },
 });
+
+export default ImmunizationRecordsScreen;

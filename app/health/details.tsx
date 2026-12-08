@@ -1,9 +1,11 @@
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
-import { useHealthRecords } from '@/src/services/health-records-store';
+import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
+import { useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,8 +22,14 @@ export default function HealthTransactionDetailsRoute() {
   const insets = useSafeAreaInsets();
   const { isDarkMode } = useTheme();
   const params = useLocalSearchParams<{ id?: string; category?: string }>();
-  const records = useHealthRecords();
+  const { records, accessState, error, refresh } = useHealthRecordsState();
   const dm = isDarkMode;
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
 
   const record = useMemo(
     () => records.find((r) => r.id === params.id),
@@ -69,6 +77,12 @@ export default function HealthTransactionDetailsRoute() {
             </Text>
           </View>
         </View>
+
+        <HealthVerificationGateCard
+          accessState={accessState}
+          error={error}
+          onRetry={refresh}
+        />
 
         {!record ? (
           <View

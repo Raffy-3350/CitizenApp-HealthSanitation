@@ -1,11 +1,13 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
 import 'react-native-reanimated';
 
 import { LanguageProvider } from '@/src/context/LanguageContext';
 import { SessionTimeoutProvider } from '@/src/context/SessionTimeoutContext';
 import { ThemeProvider as AppThemeProvider } from '@/src/context/ThemeContext';
 import { useColorScheme } from '@/src/hooks/use-color-scheme';
+import { AuthService } from '@/src/services/auth-service';
 
 export const unstable_settings = {
   initialRouteName: '(auth)',
@@ -13,6 +15,10 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+
+  useEffect(() => {
+    void AuthService.loadStoredSession();
+  }, []);
 
   return (
     <LanguageProvider>
