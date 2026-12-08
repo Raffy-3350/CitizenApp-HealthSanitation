@@ -1,6 +1,7 @@
 import { CitizenUser } from '@/types/citizen';
 import * as SecureStore from 'expo-secure-store';
 import { clearAllCachedData } from '../utils/offlineCache';
+import { clearHealthRecords, registerHealthTokenProvider } from './health-records-store';
 
 export interface AuthApiResponse {
   status: 'success' | 'otp_required' | 'error';
@@ -47,6 +48,7 @@ export class AuthService {
       this.currentUserId = null;
       this.currentUserData = null;
       this.authToken = null;
+      clearHealthRecords();
       this.clearStoredSession();
     }
   }
@@ -93,6 +95,7 @@ export class AuthService {
     this.currentUserId = null;
     this.currentUserData = null;
     this.authToken = null;
+    clearHealthRecords();
     this.clearStoredSession();
   }
 
@@ -650,3 +653,6 @@ export class AuthService {
     // Navigation will be handled by the caller (e.g., redirect to login)
   }
 }
+
+registerHealthTokenProvider(() => AuthService.getAuthToken());
+
