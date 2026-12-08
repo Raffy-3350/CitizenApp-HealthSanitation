@@ -1,0 +1,548 @@
+export type HealthCategory =
+  | 'APPOINTMENT'
+  | 'SANITATION PERMIT'
+  | 'WASTEWATER SERVICE'
+  | 'IMMUNIZATION RECORD'
+  | 'FILED REPORT';
+
+export interface NormalizedHealthTransaction {
+  id: string;
+  category: HealthCategory;
+  title: string;
+  status: string;
+  statusColor: string;
+  qrId: string;
+  description: string;
+  address: string;
+  fee: string;
+  color: string;
+  icon: string;
+  actionLabel: string;
+  certificateTitle: string;
+  certificateLabel: string;
+  certificateSubject: string;
+  certificateType: string;
+  certificateHint: string;
+  certificateStatusLabel: string;
+  certificateDateLabel: string;
+  certificateDate: string;
+  createdAt?: string;
+}
+
+export interface VerifiedCitizenIdentity {
+  citizen_user_id: number;
+  full_name: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  address: string;
+  barangay: string;
+  birth_date: string;
+  gender: 'Male' | 'Female' | 'Other';
+  citizen_id_number?: string;
+}
+
+export interface OwnedHealthRecordsBundle {
+  appointments: any[];
+  permits: any[];
+  serviceRequests: any[];
+  immunizations: any[];
+  reports: any[];
+}
+
+export interface CitizenHealthRepository {
+  listOwnedRecords(citizenUserId: number): Promise<OwnedHealthRecordsBundle>;
+  findOrCreatePatient(citizen: VerifiedCitizenIdentity): Promise<number>;
+  findDefaultActiveEmployeeId(): Promise<number | null>;
+  createAppointment(row: Record<string, any>): Promise<any>;
+  createPermit(row: Record<string, any>): Promise<any>;
+  createServiceRequest(row: Record<string, any>): Promise<any>;
+  createFiledReport(row: Record<string, any>): Promise<any>;
+}
+
+export interface CitizenHealthDeps {
+  fetchFn: typeof fetch;
+  repo: CitizenHealthRepository;
+  civentralApiBaseUrl: string;
+  civentralCitizenApiUrl: string;
+}
+
+export const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-citizen-token',
+};
+
+function jsonResponse(body: Record<string, any>, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json',
+    },
+  });
+}
+
+function mapStatusDisplay(rawStatus?: string): { status: string; statusColor: string } {
+  const s = String(rawStatus || 'pending').toLowerCase();
+  if (['approved', 'completed', 'verified'].includes(s)) {
+    return { status: 'Verified', statusColor: '#059669' };
+  }
+  if (['in_progress', 'in progress', 'scheduled'].includes(s)) {
+    return { status: 'In Progress', statusColor: '#2563EB' };
+  }
+  if (['rejected', 'cancelled', 'no_show', 'declined'].includes(s)) {
+    return { status: 'Rejected', statusColor: '#DC2626' };
+  }
+  if (s === 'expired') {
+    return { status: 'Expired', statusColor: '#D97706' };
+  }
+  if (s === 'under_review' || s === 'under review') {
+    return { status: 'Under Review', statusColor: '#D97706' };
+  }
+  return { status: 'Pending', statusColor: '#D97706' };
+}
+
+function formatPeso(fee: unknown): string {
+  const n = typeof fee === 'number' ? fee : Number(String(fee ?? '0').replace(/[^0-9.]/g, ''));
+  if (!Number.isFinite(n) || n <= 0) return '₱0.00';
+  return `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function parsePesoNumber(fee: unknown): number {
+  const n = typeof fee === 'number' ? fee : Number(String(fee ?? '0').replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function normalizeDate(value?: string): string {
+  if (!value) return new Date().toISOString().slice(0, 10);
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+  return new Date().toISOString().slice(0, 10);
+}
+
+function makeCode(prefix: string): string {
+  const rand = Math.floor(100000 + Math.random() * 900000);
+  return `${prefix}-${rand}`;
+}
+
+function mapAppointmentRow(row: any): NormalizedHealthTransaction {
+  const id = String(row.appointment_id || `APT-${row.id}`);
+  const { status, statusColor } = mapStatusDisplay(row.status);
+  const dateStr = row.appointment_date
+    ? `${row.appointment_date}${row.appointment_time ? ` ${String(row.appointment_time).slice(0, 5)}` : ''}`
+    : normalizeDate(row.created_at);
+  return {
+    id,
+    category: 'APPOINTMENT',
+    title: row.service_type || 'Health Consultation',
+    status,
+    statusColor,
+    qrId: `QR-${id}`,
+    description: row.notes || 'Health center appointment request',
+    address: 'Caloocan City Health Center',
+    fee: '₱0.00',
+    color: '#10B981',
+    icon: 'calendar-outline',
+    actionLabel: 'View Appointment Details',
+    certificateTitle: 'Health Appointment Record',
+    certificateLabel: 'CALOOCAN CITY HEALTH APPOINTMENT',
+    certificateSubject: row.service_type || 'Health Consultation',
+    certificateType: row.service_type || 'Health Consultation',
+    certificateHint: 'Present this appointment QR code when checking in at the health center',
+    certificateStatusLabel: 'Appointment Status',
+    certificateDateLabel: 'Scheduled Date',
+    certificateDate: dateStr,
+    createdAt: row.created_at,
+  };
+}
+
+function mapPermitRow(row: any): NormalizedHealthTransaction {
+  const id = String(row.permit_id || `PRM-${row.id}`);
+  const { status, statusColor } = mapStatusDisplay(row.status);
+  const title = row.business_name || row.applicant || 'Sanitation Permit';
+  return {
+    id,
+    category: 'SANITATION PERMIT',
+    title,
+    status,
+    statusColor,
+    qrId: `QR-${id}`,
+    description: row.notes || `${row.business_type || 'Establishment'} sanitation permit application`,
+    address: row.address || 'Caloocan City',
+    fee: formatPeso(row.fee),
+    color: '#3B82F6',
+    icon: 'document-text-outline',
+    actionLabel: 'View Permit Certificate',
+    certificateTitle: 'Sanitation Permit Certificate',
+    certificateLabel: 'CALOOCAN CITY HEALTH OFFICE PERMIT',
+    certificateSubject: title,
+    certificateType: row.business_type || 'Sanitation Permit',
+    certificateHint: 'Present this QR code to City Health Inspection officers for digital verification',
+    certificateStatusLabel: 'Permit Status',
+    certificateDateLabel: row.approved_date ? 'Issued Date' : 'Submitted Date',
+    certificateDate: row.approved_date || normalizeDate(row.created_at),
+    createdAt: row.created_at,
+  };
+}
+
+function mapServiceRequestRow(row: any): NormalizedHealthTransaction {
+  const id = String(row.request_id || `WSR-${row.id}`);
+  const { status, statusColor } = mapStatusDisplay(row.status);
+  const serviceLabel = row.service_type
+    ? `${String(row.service_type).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())} Service`
+    : 'Wastewater Service';
+  return {
+    id,
+    category: 'WASTEWATER SERVICE',
+    title: serviceLabel,
+    status,
+    statusColor,
+    qrId: `QR-${id}`,
+    description: row.notes || 'Wastewater & sanitation service request',
+    address: row.address || row.barangay || 'Caloocan City',
+    fee: '₱0.00',
+    color: '#8B5CF6',
+    icon: 'water-outline',
+    actionLabel: 'View Service Receipt',
+    certificateTitle: 'Wastewater Service Receipt',
+    certificateLabel: 'CALOOCAN SANITATION SERVICE RECORD',
+    certificateSubject: serviceLabel,
+    certificateType: row.service_type || 'Wastewater Service',
+    certificateHint: 'Present this QR code to the sanitation service team for verification',
+    certificateStatusLabel: 'Service Status',
+    certificateDateLabel: 'Preferred Date',
+    certificateDate: row.preferred_date || normalizeDate(row.created_at),
+    createdAt: row.created_at,
+  };
+}
+
+function mapImmunizationRow(row: any): NormalizedHealthTransaction {
+  const id = `IMM-${row.id}`;
+  return {
+    id,
+    category: 'IMMUNIZATION RECORD',
+    title: `${row.vaccine || 'Immunization'} (Dose ${row.dose ?? 1})`,
+    status: 'Verified',
+    statusColor: '#059669',
+    qrId: `QR-${id}`,
+    description: row.notes || `Administered by ${row.administered_by || 'City Health Staff'}`,
+    address: row.health_center || 'Caloocan City Health Unit',
+    fee: '₱0.00',
+    color: '#F59E0B',
+    icon: 'medkit-outline',
+    actionLabel: 'View Immunization Record',
+    certificateTitle: 'Immunization Record',
+    certificateLabel: 'CALOOCAN CITY HEALTH VACCINE RECORD',
+    certificateSubject: row.vaccine || 'Immunization',
+    certificateType: row.health_center || 'City Health Unit',
+    certificateHint: 'Present this QR code to the health unit to verify the immunization record',
+    certificateStatusLabel: 'Record Status',
+    certificateDateLabel: 'Date Administered',
+    certificateDate: row.date_administered || normalizeDate(row.created_at),
+    createdAt: row.created_at,
+  };
+}
+
+function mapReportRow(row: any): NormalizedHealthTransaction {
+  const id = `RPT-${row.id}`;
+  const { status, statusColor } = mapStatusDisplay(row.status);
+  return {
+    id,
+    category: 'FILED REPORT',
+    title: row.title || 'Community Health Report',
+    status,
+    statusColor,
+    qrId: `QR-${id}`,
+    description: row.summary || 'Submitted to City Health & Sanitation response team',
+    address: row.matched_barangay || 'Caloocan City',
+    fee: '₱0.00',
+    color: '#EF4444',
+    icon: 'flag-outline',
+    actionLabel: 'View Filed Report',
+    certificateTitle: 'Filed Report Details',
+    certificateLabel: 'CALOOCAN COMMUNITY HEALTH REPORT',
+    certificateSubject: row.title || 'Community Health Report',
+    certificateType: row.severity || 'moderate',
+    certificateHint: 'Present this QR code when following up with the assigned response team',
+    certificateStatusLabel: 'Report Status',
+    certificateDateLabel: 'Reported Date',
+    certificateDate: normalizeDate(row.published_at || row.created_at),
+    createdAt: row.created_at || row.published_at,
+  };
+}
+
+function mapServiceTypeToDb(raw?: string): string {
+  const val = String(raw || '').toLowerCase();
+  if (val.includes('desludg') || val.includes('septic')) return 'desludging';
+  if (val.includes('maint')) return 'maintenance';
+  if (val.includes('inspect')) return 'inspection';
+  if (val.includes('install')) return 'installation';
+  if (val.includes('emerg')) return 'emergency';
+  return 'other';
+}
+
+function normalizeGender(raw?: string): 'Male' | 'Female' | 'Other' {
+  const s = String(raw || '').toLowerCase();
+  if (s === 'male' || s === 'm') return 'Male';
+  if (s === 'female' || s === 'f') return 'Female';
+  return 'Other';
+}
+
+async function verifyCitizenSession(
+  token: string,
+  deps: CitizenHealthDeps
+): Promise<
+  | { ok: true; citizen: VerifiedCitizenIdentity }
+  | { ok: false; status: number; code: string; message: string; verification_status?: string }
+> {
+  const apiBase = deps.civentralApiBaseUrl.replace(/\/+$/, '');
+  const citizenApiBase = deps.civentralCitizenApiUrl.replace(/\/+$/, '');
+  const authHeaders = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+
+  const profileRes = await deps.fetchFn(`${apiBase}/profile.php`, {
+    method: 'GET',
+    headers: authHeaders,
+  });
+
+  if (!profileRes.ok) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      message: 'Your session has expired. Please sign in again.',
+    };
+  }
+
+  const profileJson = await profileRes.json().catch(() => null);
+  const user = profileJson?.data || profileJson?.user || profileJson;
+  const citizenUserId = Number(user?.citizen_user_id || user?.id || 0);
+
+  if (!citizenUserId || Number.isNaN(citizenUserId)) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      message: 'Unable to identify your citizen account. Please sign in again.',
+    };
+  }
+
+  const email = String(user?.email || '').trim();
+  const qs = new URLSearchParams({ citizen_user_id: String(citizenUserId) });
+  if (email) qs.set('email', email);
+
+  const verifyRes = await deps.fetchFn(`${citizenApiBase}/verification-status.php?${qs.toString()}`, {
+    method: 'GET',
+    headers: authHeaders,
+  });
+
+  const verifyJson = verifyRes.ok ? await verifyRes.json().catch(() => null) : null;
+  const verificationStatus = String(
+    verifyJson?.verification_status || verifyJson?.data?.verification_status || 'Not_Submitted'
+  );
+  const isVerified =
+    verifyJson?.is_verified === true ||
+    verifyJson?.data?.is_verified === true ||
+    verificationStatus.toLowerCase() === 'approved';
+
+  if (!isVerified) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'CITIZEN_NOT_VERIFIED',
+      verification_status: verificationStatus,
+      message: 'Only verified citizens can access Health & Sanitation records.',
+    };
+  }
+
+  const firstName = String(user?.first_name || 'Verified').trim();
+  const lastName = String(user?.last_name || 'Citizen').trim();
+  const fullName = String(user?.full_name || `${firstName} ${lastName}`).trim();
+
+  return {
+    ok: true,
+    citizen: {
+      citizen_user_id: citizenUserId,
+      first_name: firstName,
+      last_name: lastName,
+      full_name: fullName,
+      email,
+      phone: String(user?.mobile_number || user?.phone || 'N/A').trim(),
+      address: String(user?.address || user?.street_address || 'Caloocan City').trim(),
+      barangay: String(user?.barangay || 'Caloocan City').trim(),
+      birth_date: normalizeDate(user?.birth_date || '1990-01-01'),
+      gender: normalizeGender(user?.gender || user?.sex),
+      citizen_id_number: verifyJson?.citizen_id_number || verifyJson?.data?.citizen_id_number,
+    },
+  };
+}
+
+export async function handleCitizenHealthRequest(
+  req: Request,
+  deps: CitizenHealthDeps
+): Promise<Response> {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
+  }
+
+  const token = req.headers.get('x-citizen-token')?.trim() || '';
+  if (!token) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'UNAUTHENTICATED',
+        message: 'Sign in with your verified citizen account to access Health & Sanitation records.',
+      },
+      401
+    );
+  }
+
+  const verified = await verifyCitizenSession(token, deps);
+  if (!verified.ok) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: verified.code,
+        verification_status: verified.verification_status,
+        message: verified.message,
+      },
+      verified.status
+    );
+  }
+
+  const citizen = verified.citizen;
+
+  if (req.method === 'GET') {
+    const bundle = await deps.repo.listOwnedRecords(citizen.citizen_user_id);
+    const records: NormalizedHealthTransaction[] = [
+      ...bundle.appointments.map(mapAppointmentRow),
+      ...bundle.permits.map(mapPermitRow),
+      ...bundle.serviceRequests.map(mapServiceRequestRow),
+      ...bundle.immunizations.map(mapImmunizationRow),
+      ...bundle.reports.map(mapReportRow),
+    ].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+    return jsonResponse({ status: 'success', records }, 200);
+  }
+
+  if (req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonResponse(
+        { status: 'error', code: 'INVALID_REQUEST', message: 'Invalid JSON request body.' },
+        400
+      );
+    }
+
+    const category = String(body.category || '').trim() as HealthCategory;
+    const title = String(body.title || '').trim();
+    const description = String(body.description || '').trim();
+    const address = String(body.address || citizen.address || 'Caloocan City').trim();
+
+    if (!title) {
+      return jsonResponse(
+        { status: 'error', code: 'INVALID_REQUEST', message: 'A request title is required.' },
+        400
+      );
+    }
+
+    if (category === 'APPOINTMENT') {
+      const employeeId = await deps.repo.findDefaultActiveEmployeeId();
+      if (!employeeId) {
+        return jsonResponse(
+          {
+            status: 'error',
+            code: 'NO_STAFF_AVAILABLE',
+            message: 'No active health center staff are currently available to accept appointments.',
+          },
+          503
+        );
+      }
+      const patientId = await deps.repo.findOrCreatePatient(citizen);
+      const created = await deps.repo.createAppointment({
+        appointment_id: makeCode('APT'),
+        patient_id: patientId,
+        employee_id: employeeId,
+        citizen_user_id: citizen.citizen_user_id,
+        service_type: title,
+        appointment_date: normalizeDate(body.certificateDate),
+        appointment_time: '09:00:00',
+        status: 'pending',
+        priority: 'medium',
+        notes: description || `Requested via Citizen App (${address})`,
+      });
+      return jsonResponse({ status: 'success', record: mapAppointmentRow(created) }, 201);
+    }
+
+    if (category === 'SANITATION PERMIT') {
+      const created = await deps.repo.createPermit({
+        permit_id: makeCode('PRM'),
+        citizen_user_id: citizen.citizen_user_id,
+        applicant: citizen.full_name,
+        business_name: body.certificateSubject || title,
+        business_type: body.certificateType || 'General Establishment',
+        address,
+        owner_name: citizen.full_name,
+        contact: citizen.phone,
+        email: citizen.email || null,
+        fee: parsePesoNumber(body.fee),
+        paid: false,
+        status: 'pending',
+        notes: description || 'Submitted via Citizen App',
+      });
+      return jsonResponse({ status: 'success', record: mapPermitRow(created) }, 201);
+    }
+
+    if (category === 'WASTEWATER SERVICE') {
+      const created = await deps.repo.createServiceRequest({
+        request_id: makeCode('WSR'),
+        citizen_user_id: citizen.citizen_user_id,
+        owner_name: citizen.full_name,
+        address,
+        barangay: citizen.barangay,
+        service_type: mapServiceTypeToDb(body.certificateType || title),
+        preferred_date: normalizeDate(body.certificateDate),
+        status: 'pending',
+        priority: 'medium',
+        notes: description || title,
+      });
+      return jsonResponse({ status: 'success', record: mapServiceRequestRow(created) }, 201);
+    }
+
+    if (category === 'FILED REPORT') {
+      const uniqueHash = `citizen-${citizen.citizen_user_id}-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const created = await deps.repo.createFiledReport({
+        citizen_user_id: citizen.citizen_user_id,
+        source_name: 'Citizen App',
+        title,
+        summary: description || title,
+        url: `citizen-app://report/${uniqueHash}`,
+        url_hash: uniqueHash,
+        matched_barangay: address || citizen.barangay,
+        severity: 'moderate',
+        status: 'pending',
+      });
+      return jsonResponse({ status: 'success', record: mapReportRow(created) }, 201);
+    }
+
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'INVALID_REQUEST',
+        message: `Category '${category}' cannot be created from the Citizen App.`,
+      },
+      400
+    );
+  }
+
+  return jsonResponse(
+    { status: 'error', code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed.' },
+    405
+  );
+}
