@@ -2,7 +2,7 @@ import { useTheme } from '@/src/context/ThemeContext';
 import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
 import { useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import { BlurView } from 'expo-blur';
 import React, { useCallback, useMemo } from 'react';
 import {

@@ -3,8 +3,7 @@ import { useTheme } from '@/src/context/ThemeContext';
 import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
 import { HealthCategory, useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
