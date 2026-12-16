@@ -19,7 +19,9 @@ export interface VerificationSuccessStepProps {
   district: string;
   barangay: string;
   selectedIdType: string;
+  isVerified?: boolean;
   onReturnToDashboard: () => void;
+  onContinueAsGuest?: () => void;
   isDarkMode: boolean;
 }
 
@@ -34,7 +36,9 @@ export function VerificationSuccessStep({
   district,
   barangay,
   selectedIdType,
+  isVerified = false,
   onReturnToDashboard,
+  onContinueAsGuest,
   isDarkMode,
 }: VerificationSuccessStepProps) {
   const dmCard = isDarkMode ? '#1C2541' : '#FFFFFF';
@@ -105,12 +109,30 @@ export function VerificationSuccessStep({
       </View>
 
       <TouchableOpacity
-        style={[styles.primaryButton, { width: '100%' }]}
+        style={[styles.primaryButton, { width: '100%', marginBottom: !isVerified && onContinueAsGuest ? 10 : 0 }]}
         onPress={onReturnToDashboard}
         activeOpacity={0.85}
       >
-        <Text style={styles.primaryButtonText}>Return to Dashboard</Text>
+        <Text style={styles.primaryButtonText}>
+          {isVerified ? 'Return to Dashboard' : 'Return to Login'}
+        </Text>
       </TouchableOpacity>
+
+      {!isVerified && onContinueAsGuest && (
+        <TouchableOpacity
+          style={[
+            styles.secondaryButton,
+            { width: '100%' },
+            isDarkMode && { backgroundColor: '#152238', borderColor: dmBorder },
+          ]}
+          onPress={onContinueAsGuest}
+          activeOpacity={0.85}
+        >
+          <Text style={[styles.secondaryButtonText, isDarkMode && { color: '#CBD5E1' }]}>
+            Continue as Guest
+          </Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }

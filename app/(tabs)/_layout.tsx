@@ -1,11 +1,18 @@
 import { HeaderBar } from '@/src/components/common/HeaderBar';
 import { CustomTabBar } from '@/src/components/navigation/CustomTabBar';
 import { useLanguage } from '@/src/context/LanguageContext';
+import { AuthService } from '@/src/services/auth-service';
+import { Redirect } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import React from 'react';
 
 export default function TabLayout() {
   const { labels } = useLanguage();
+
+  if (!AuthService.canAccessTabs()) {
+    AuthService.clearCurrentUser();
+    return <Redirect href={'/(auth)' as any} />;
+  }
 
   return (
     <Tabs

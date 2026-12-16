@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
+import { AuthService } from '@/src/services/auth-service';
 import { styles } from '../styles/VerifyCitizenScreen.styles';
 import {
   BarangayPickerModal,
@@ -42,6 +43,28 @@ export function VerifyCitizenScreen() {
 
   const dmBg = isDarkMode ? '#0B132B' : '#F8FAFC';
   const dmText = isDarkMode ? '#FFFFFF' : '#0F172A';
+  const isVerifiedCitizen = AuthService.isCitizenVerified();
+
+  const handleReturnToLogin = () => {
+    AuthService.clearCurrentUser();
+    router.replace('/(auth)' as any);
+  };
+
+  const handleContinueAsGuest = () => {
+    AuthService.setGuestMode(true);
+    router.replace({
+      pathname: '/(tabs)',
+      params: { isGuest: 'true' },
+    } as any);
+  };
+
+  const handleHeaderBack = () => {
+    if (AuthService.isCitizenVerified()) {
+      router.replace('/(tabs)' as any);
+      return;
+    }
+    handleReturnToLogin();
+  };
 
   const isGuarded =
     w.isGuest ||
@@ -70,10 +93,10 @@ export function VerifyCitizenScreen() {
           <View style={styles.headerRow}>
             <TouchableOpacity
               style={[styles.backButton, isDarkMode && { backgroundColor: '#1C2541' }]}
-              onPress={() => router.replace('/(tabs)' as any)}
+              onPress={handleHeaderBack}
               activeOpacity={0.75}
               accessibilityRole="button"
-              accessibilityLabel="Back to Dashboard"
+              accessibilityLabel={isVerifiedCitizen ? 'Back to Dashboard' : 'Back to Login'}
             >
               <IconSymbol name="chevron.left" size={20} color={isDarkMode ? '#FFFFFF' : '#0F172A'} />
             </TouchableOpacity>
@@ -391,7 +414,11 @@ export function VerifyCitizenScreen() {
                   district={w.activeDistrict.shortName}
                   barangay={w.barangay}
                   selectedIdType={w.selectedIdType}
-                  onReturnToDashboard={() => router.replace('/(tabs)')}
+                  isVerified={isVerifiedCitizen}
+                  onReturnToDashboard={() =>
+                    AuthService.isCitizenVerified() ? router.replace('/(tabs)') : handleReturnToLogin()
+                  }
+                  onContinueAsGuest={handleContinueAsGuest}
                   isDarkMode={isDarkMode}
                 />
               )}

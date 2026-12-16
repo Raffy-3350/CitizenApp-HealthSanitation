@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
+import { AuthService } from '@/src/services/auth-service';
 import { resolveCitizenCategory } from '../components/OfficialCitizenCard';
 import { styles } from '../styles/VerifyCitizenScreen.styles';
 import { CITY_HOTLINE, CITY_NAME, CITY_SHORT } from './types';
@@ -200,13 +201,47 @@ export function VerificationStatusGuards({
           <Text style={styles.primaryButtonText}>Refresh Application Status</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.secondaryButton, { width: '100%' }, isDarkMode && { backgroundColor: '#152238', borderColor: dmBorder }]}
-          onPress={() => router.replace('/(tabs)')}
-          activeOpacity={0.85}
-        >
-          <Text style={[styles.secondaryButtonText, isDarkMode && { color: '#CBD5E1' }]}>Back to Dashboard</Text>
-        </TouchableOpacity>
+        {AuthService.isCitizenVerified() ? (
+          <TouchableOpacity
+            style={[styles.secondaryButton, { width: '100%' }, isDarkMode && { backgroundColor: '#152238', borderColor: dmBorder }]}
+            onPress={() => router.replace('/(tabs)')}
+            activeOpacity={0.85}
+          >
+            <Text style={[styles.secondaryButtonText, isDarkMode && { color: '#CBD5E1' }]}>Back to Dashboard</Text>
+          </TouchableOpacity>
+        ) : (
+          <>
+            <TouchableOpacity
+              style={[styles.secondaryButton, { width: '100%', marginBottom: 10 }, isDarkMode && { backgroundColor: '#152238', borderColor: dmBorder }]}
+              onPress={() => {
+                AuthService.clearCurrentUser();
+                router.replace('/(auth)' as any);
+              }}
+              activeOpacity={0.85}
+            >
+              <Text style={[styles.secondaryButtonText, isDarkMode && { color: '#CBD5E1' }]}>Return to Login</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{ paddingVertical: 8, alignItems: 'center' }}
+              onPress={() => {
+                AuthService.setGuestMode(true);
+                router.replace({ pathname: '/(tabs)', params: { isGuest: 'true' } } as any);
+              }}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '600',
+                  color: isDarkMode ? '#94A3B8' : '#64748B',
+                  textDecorationLine: 'underline',
+                }}
+              >
+                Continue as Guest
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
     );
   }

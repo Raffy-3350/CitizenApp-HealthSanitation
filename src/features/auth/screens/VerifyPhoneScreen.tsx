@@ -16,6 +16,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { AuthService } from '@/src/services/auth-service';
+import { checkCitizenLoginVerification } from '@/src/services/citizen-verification-gate';
+import { VerificationRequiredModal } from '../components/VerificationRequiredModal';
 import { styles } from '../styles/VerifyPhoneScreen.styles';
 
 export function VerifyPhoneScreen() {
@@ -33,6 +35,16 @@ export function VerifyPhoneScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
+  const [verificationGate, setVerificationGate] = useState<{
+    visible: boolean;
+    reason: 'unverified' | 'unreachable';
+    verificationStatus?: string;
+    message: string;
+  }>({
+    visible: false,
+    reason: 'unverified',
+    message: '',
+  });
 
   const handleOtpChange = (text: string, index: number) => {
     if (errorMessage) setErrorMessage(null);
@@ -70,22 +82,52 @@ export function VerifyPhoneScreen() {
     setErrorMessage(null);
 
     const res = await AuthService.verifyOtp(targetPhone, code, 'Registration');
-    setIsLoading(false);
 
     if (res.status === 'success' || res.status === 'otp_required') {
+      const currentUser = AuthService.getCurrentUser();
+      const parsedUserId = Number(citizenUserId || currentUser.citizen_user_id || 0) || null;
+      const resolvedEmail = email || currentUser.email || '';
+      const verificationCheck = await checkCitizenLoginVerification({
+        citizenUserId: parsedUserId,
+        email: resolvedEmail || targetPhone,
+        token: res.token || AuthService.getAuthToken(),
+      });
+      setIsLoading(false);
+
+      if (!verificationCheck.allowed) {
+        if (verificationCheck.reason === 'unreachable') {
+          AuthService.clearCurrentUser();
+        }
+        setVerificationGate({
+          visible: true,
+          reason: verificationCheck.reason,
+          verificationStatus: verificationCheck.verificationStatus,
+          message: verificationCheck.message,
+        });
+        return;
+      }
+
+      await AuthService.promoteToVerifiedSession({
+        email: resolvedEmail || undefined,
+        phone: targetPhone,
+        citizen_user_id: parsedUserId ?? undefined,
+        token: res.token || AuthService.getAuthToken() || undefined,
+      });
+
       setIsRedirecting(true);
       setTimeout(() => {
         router.replace({
           pathname: '/(tabs)',
           params: {
             phone: targetPhone,
-            email: email,
+            email: resolvedEmail,
             citizenUserId: citizenUserId,
             isGuest: 'false',
           },
         } as any);
       }, 800);
     } else {
+      setIsLoading(false);
       setErrorMessage(res.message || 'Invalid or expired SMS verification code. Please check and try again.');
     }
   };
@@ -180,6 +222,33 @@ export function VerifyPhoneScreen() {
             )}
           </TouchableOpacity>
         </View>
+        <VerificationRequiredModal
+          visible={verificationGate.visible}
+          reason={verificationGate.reason}
+          verificationStatus={verificationGate.verificationStatus}
+          message={verificationGate.message}
+          onVerifyNow={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            router.replace('/(auth)/verify-citizen' as any);
+          }}
+          onRetry={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            void handleVerifyAndComplete();
+          }}
+          onContinueAsGuest={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            AuthService.setGuestMode(true);
+            router.replace({
+              pathname: '/(tabs)',
+              params: { isGuest: 'true' },
+            } as any);
+          }}
+          onBackToLogin={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            AuthService.clearCurrentUser();
+            router.replace('/(auth)' as any);
+          }}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

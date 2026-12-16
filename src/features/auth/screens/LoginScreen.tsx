@@ -16,7 +16,10 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { AuthService } from '@/src/services/auth-service';
+import { checkCitizenLoginVerification } from '@/src/services/citizen-verification-gate';
+import { exchangeCitizenHealthSession } from '@/src/services/supabase-health-service';
 import { validateTextInput } from '@/src/utils/input-security';
+import { VerificationRequiredModal } from '../components/VerificationRequiredModal';
 import { styles } from '../styles/LoginScreen.styles';
 
 export function LoginScreen() {
@@ -31,6 +34,16 @@ export function LoginScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [verificationGate, setVerificationGate] = useState<{
+    visible: boolean;
+    reason: 'unverified' | 'unreachable';
+    verificationStatus?: string;
+    message: string;
+  }>({
+    visible: false,
+    reason: 'unverified',
+    message: '',
+  });
 
   const handleSignIn = async () => {
     setErrorMessage(null);
@@ -57,23 +70,58 @@ export function LoginScreen() {
 
     setIsLoading(true);
     const response = await AuthService.login(email.trim(), password.trim());
-    setIsLoading(false);
 
     if (response.status === 'success') {
+      const resolvedEmail = response.email || response.user?.email || email.trim();
+      const resolvedUserId = response.citizen_user_id || response.user?.citizen_user_id || null;
+      const verificationCheck = await checkCitizenLoginVerification({
+        citizenUserId: resolvedUserId,
+        email: resolvedEmail,
+        token: response.token || AuthService.getAuthToken(),
+      });
+      setIsLoading(false);
+
+      if (!verificationCheck.allowed) {
+        if (verificationCheck.reason === 'unreachable') {
+          AuthService.clearCurrentUser();
+        }
+        setVerificationGate({
+          visible: true,
+          reason: verificationCheck.reason,
+          verificationStatus: verificationCheck.verificationStatus,
+          message: verificationCheck.message,
+        });
+        return;
+      }
+
+      const signedHealthToken = await exchangeCitizenHealthSession(
+        email.trim(),
+        password.trim()
+      ).catch(() => null);
+
+      await AuthService.promoteToVerifiedSession({
+        email: resolvedEmail,
+        citizen_user_id: resolvedUserId ?? undefined,
+        user: response.user,
+        token: response.token || AuthService.getAuthToken() || undefined,
+        healthToken: signedHealthToken || undefined,
+      });
+
       setIsRedirecting(true);
-      
+
       // Auto-redirect after smooth loading delay (1s)
       setTimeout(() => {
         router.replace({
           pathname: '/(tabs)',
           params: {
-            email: response.email || email.trim(),
-            citizenUserId: response.citizen_user_id || response.user?.citizen_user_id,
+            email: resolvedEmail,
+            citizenUserId: resolvedUserId,
             isGuest: 'false',
           },
         } as any);
       }, 1000);
     } else if (response.status === 'otp_required') {
+      setIsLoading(false);
       const isPhoneLogin = params.mode === 'phone' || (!email.trim().includes('@') && email.trim());
       const route = isPhoneLogin ? '/(auth)/verify-phone' : '/(auth)/verify';
       Alert.alert('Verification Required', response.message || 'Please verify your account to complete login.', [
@@ -91,6 +139,7 @@ export function LoginScreen() {
         },
       ]);
     } else {
+      setIsLoading(false);
       setErrorMessage(response.message);
     }
   };
@@ -237,6 +286,32 @@ export function LoginScreen() {
             </View>
           </View>
         </Modal>
+        <VerificationRequiredModal
+          visible={verificationGate.visible}
+          reason={verificationGate.reason}
+          verificationStatus={verificationGate.verificationStatus}
+          message={verificationGate.message}
+          onVerifyNow={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            router.replace('/(auth)/verify-citizen' as any);
+          }}
+          onRetry={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            void handleSignIn();
+          }}
+          onContinueAsGuest={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            AuthService.setGuestMode(true);
+            router.replace({
+              pathname: '/(tabs)',
+              params: { isGuest: 'true' },
+            } as any);
+          }}
+          onBackToLogin={() => {
+            setVerificationGate((prev) => ({ ...prev, visible: false }));
+            AuthService.clearCurrentUser();
+          }}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

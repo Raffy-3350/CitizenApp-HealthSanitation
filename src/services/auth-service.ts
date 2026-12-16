@@ -1,6 +1,7 @@
 import { CitizenUser } from '@/types/citizen';
 import * as SecureStore from 'expo-secure-store';
 import { clearAllCachedData } from '../utils/offlineCache';
+import { createAuthSessionStore, SessionUserInput } from './auth-session-state';
 import { clearHealthRecords, registerHealthTokenProvider } from './health-records-store';
 
 export interface AuthApiResponse {
@@ -15,6 +16,21 @@ export interface AuthApiResponse {
 
 export const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'https://civentral.tech/api/citizen';
 export const SECURE_SESSION_KEY = 'civentral_auth_session';
+
+const sessionStore = createAuthSessionStore(
+  {
+    getItem: (key) => SecureStore.getItemAsync(key),
+    setItem: (key, value) => SecureStore.setItemAsync(key, value),
+    deleteItem: (key) => SecureStore.deleteItemAsync(key),
+  },
+  {
+    storageKey: SECURE_SESSION_KEY,
+    onClear: () => clearHealthRecords(),
+    onAfterClearStorage: async () => {
+      await clearAllCachedData().catch(() => {});
+    },
+  }
+);
 
 function parseJsonResponse(text: string): { json: any; errorText?: string } {
   if (!text) return { json: null, errorText: 'Empty response from server.' };
@@ -33,115 +49,64 @@ function parseJsonResponse(text: string): { json: any; errorText?: string } {
 }
 
 export class AuthService {
-  private static isGuest: boolean = false;
-  private static currentUserEmail: string | null = null;
-  private static currentUserPhone: string | null = null;
-  private static currentUserId: number | null = null;
-  private static currentUserData: any = null;
-  private static authToken: string | null = null;
-
   static setGuestMode(guest: boolean) {
-    this.isGuest = guest;
-    if (guest) {
-      this.currentUserEmail = null;
-      this.currentUserPhone = null;
-      this.currentUserId = null;
-      this.currentUserData = null;
-      this.authToken = null;
-      clearHealthRecords();
-      this.clearStoredSession();
-    }
+    sessionStore.setGuestMode(guest);
   }
 
   static isGuestMode(): boolean {
-    return this.isGuest || (!this.currentUserEmail && !this.currentUserPhone && !this.currentUserId);
+    return sessionStore.isGuestMode();
   }
 
-  static setCurrentUser(data: { email?: string; phone?: string; citizen_user_id?: number; user?: any; token?: string }) {
-    const incomingId = data.citizen_user_id ?? data.user?.citizen_user_id ?? null;
-    if (incomingId && this.currentUserId && incomingId !== this.currentUserId) {
-      this.authToken = null;
-      this.currentUserData = null;
-      clearHealthRecords();
-    }
-    this.isGuest = false;
-    if (data.email) this.currentUserEmail = data.email;
-    if (data.phone) this.currentUserPhone = data.phone;
-    if (data.citizen_user_id) this.currentUserId = data.citizen_user_id;
-    if (data.token) this.authToken = data.token;
-    if (data.user) {
-      this.currentUserData = data.user;
-      if (data.user.email) this.currentUserEmail = data.user.email;
-      if (data.user.mobile_number || data.user.phone) this.currentUserPhone = data.user.mobile_number || data.user.phone;
-      if (data.user.citizen_user_id) this.currentUserId = data.user.citizen_user_id;
-    }
-    // Persist session to SecureStore with AsyncStorage fallback
-    this.persistSession();
+  static isCitizenVerified(): boolean {
+    return sessionStore.isCitizenVerified();
+  }
+
+  static isPendingVerification(): boolean {
+    return sessionStore.isPendingVerification();
+  }
+
+  static canAccessTabs(): boolean {
+    return sessionStore.canAccessTabs();
+  }
+
+  static setPendingVerificationSession(data: SessionUserInput) {
+    sessionStore.setPendingVerificationSession(data);
+  }
+
+  static async promoteToVerifiedSession(data?: SessionUserInput) {
+    await sessionStore.promoteToVerifiedSession(data);
+  }
+
+  static setCurrentUser(data: SessionUserInput) {
+    sessionStore.setCurrentUser(data);
   }
 
   static getCurrentUser() {
-    const isGuestSession = this.isGuest || (!this.currentUserEmail && !this.currentUserPhone && !this.currentUserId);
-    return {
-      isGuest: isGuestSession,
-      email: isGuestSession ? null : this.currentUserEmail,
-      phone: isGuestSession ? null : this.currentUserPhone,
-      citizen_user_id: isGuestSession ? null : this.currentUserId,
-      user: isGuestSession ? null : this.currentUserData,
-    };
+    return sessionStore.getCurrentUser();
   }
 
   static getAuthToken(): string | null {
-    return this.authToken;
+    return sessionStore.getAuthToken();
+  }
+
+  static getHealthToken(): string | null {
+    return sessionStore.getHealthToken();
   }
 
   static clearCurrentUser() {
-    this.isGuest = false;
-    this.currentUserEmail = null;
-    this.currentUserPhone = null;
-    this.currentUserId = null;
-    this.currentUserData = null;
-    this.authToken = null;
-    clearHealthRecords();
-    this.clearStoredSession();
+    sessionStore.clearCurrentUser();
   }
 
   static async persistSession() {
-    const session = {
-      token: this.authToken,
-      email: this.currentUserEmail,
-      phone: this.currentUserPhone,
-      citizen_user_id: this.currentUserId,
-      user: this.currentUserData,
-    };
-    const raw = JSON.stringify(session);
-    try {
-      await SecureStore.setItemAsync(SECURE_SESSION_KEY, raw);
-    } catch {
-      // SecureStore unavailable: keep session in-memory only (do not write tokens/PII to AsyncStorage)
-    }
+    await sessionStore.persistSession();
   }
 
   static async clearStoredSession() {
-    try {
-      await SecureStore.deleteItemAsync(SECURE_SESSION_KEY);
-    } catch {}
-    await clearAllCachedData().catch(() => {});
+    await sessionStore.clearStoredSession();
   }
 
   static async loadStoredSession() {
-    try {
-      const raw = await SecureStore.getItemAsync(SECURE_SESSION_KEY);
-      if (raw) {
-        const session = JSON.parse(raw);
-        this.authToken = session.token || null;
-        this.currentUserEmail = session.email || null;
-        this.currentUserPhone = session.phone || null;
-        this.currentUserId = session.citizen_user_id || null;
-        this.currentUserData = session.user || null;
-        this.isGuest = false;
-        return;
-      }
-    } catch {}
+    await sessionStore.loadStoredSession();
   }
 
   /**
@@ -246,7 +211,7 @@ export class AuthService {
         const sessionToken =
           json.token || json.data?.token || json.session?.access_token || json.session?.refresh_token;
 
-        AuthService.setCurrentUser({
+        AuthService.setPendingVerificationSession({
           email: userEmail,
           citizen_user_id: userId,
           user: userObj,
@@ -321,7 +286,7 @@ export class AuthService {
         const userEmail = json.email || userData.email;
         const sessionToken = json.token || json.data?.token;
 
-        AuthService.setCurrentUser({
+        AuthService.setPendingVerificationSession({
           email: userEmail,
           citizen_user_id: userId,
           token: sessionToken,
@@ -379,7 +344,7 @@ export class AuthService {
         if (json && (json.status === 'success' || json.success === true)) {
           const verifiedToken =
             json.token || json.reset_token || json.data?.token || json.data?.reset_token;
-          AuthService.setCurrentUser({
+          AuthService.setPendingVerificationSession({
             email: identifier,
             token: verifiedToken,
           });
@@ -669,5 +634,5 @@ export class AuthService {
   }
 }
 
-registerHealthTokenProvider(() => AuthService.getAuthToken());
+registerHealthTokenProvider(() => AuthService.getHealthToken() || AuthService.getAuthToken());
 

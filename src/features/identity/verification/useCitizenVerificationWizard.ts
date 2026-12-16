@@ -3,6 +3,7 @@ import { Alert, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { AuthService } from '@/src/services/auth-service';
+import { isApprovedCitizenVerificationStatus } from '@/src/services/citizen-verification-gate';
 import { ProfileService } from '@/src/services/profile-service';
 import {
   ApiValidationError,
@@ -154,6 +155,9 @@ export function useCitizenVerificationWizard() {
         setAppData(d);
 
         const resolvedStatus = d.verification_status || verifRes.verification_status;
+        if (verifRes.is_verified === true || isApprovedCitizenVerificationStatus(resolvedStatus)) {
+          await AuthService.promoteToVerifiedSession();
+        }
         if (resolvedStatus === 'Returned_For_Correction' || resolvedStatus === 'Rejected') {
           if (d.first_name) setFirstName(d.first_name);
           if (d.middle_name) setMiddleName(d.middle_name);
