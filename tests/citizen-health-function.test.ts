@@ -411,3 +411,138 @@ test('POST APPOINTMENT preserves client-selected appointmentTime and FILED REPOR
   assert.equal(rptCall?.payload.reporting_facility, 'Citizen App');
   assert.equal(rptCall?.payload.citizen_user_id, 42);
 });
+
+test('POST /session exchanges verified CIVentral credentials for a signed health_token', async () => {
+  const secret = 'edge-fn-signing-secret-123';
+  const fetchFn: typeof fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/login.php')) {
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          user: {
+            citizen_user_id: 102,
+            first_name: 'Joshua',
+            last_name: 'Suruiz',
+            full_name: 'Joshua Suruiz',
+            email: 'suzzyjoshh@gmail.com',
+            mobile_number: '+639665553838',
+          },
+          session: { refresh_token: 'php-refresh-tok' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('verification-status.php')) {
+      const parsed = new URL(url);
+      assert.equal(parsed.searchParams.get('citizen_user_id'), '102');
+      assert.equal(parsed.searchParams.get('email'), 'suzzyjoshh@gmail.com');
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          is_verified: true,
+          verification_status: 'Approved',
+          citizen_id_number: 'CAL-2026-000007',
+          data: {
+            citizen_user_id: 1007,
+            sex: 'Male',
+            birth_date: '1990-11-20',
+            barangay: 'Barangay 8',
+            street_address: '1234 maligaya',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+
+  const { deps, calls } = createMockDeps();
+  deps.fetchFn = fetchFn;
+  deps.signingSecret = secret;
+
+  const sessionRes = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'suzzyjoshh@gmail.com', password: 'secret-password' }),
+    }),
+    deps
+  );
+
+  assert.equal(sessionRes.status, 200);
+  const sessionBody = await sessionRes.json();
+  assert.equal(sessionBody.status, 'success');
+  assert.equal(typeof sessionBody.health_token, 'string');
+  assert.equal(sessionBody.health_token.split('.').length, 3);
+  assert.equal(sessionBody.citizen.citizen_user_id, 102);
+
+  // Use the signed health_token to GET /records with a spoofed citizen_user_id=999
+  const recordsRes = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/records?citizen_user_id=999', {
+      method: 'GET',
+      headers: { 'x-citizen-token': sessionBody.health_token },
+    }),
+    deps
+  );
+
+  assert.equal(recordsRes.status, 200);
+  assert.equal(calls.listCitizenId, 102);
+});
+
+test('POST /session rejects unverified citizen with 403 CITIZEN_NOT_VERIFIED and issues no token', async () => {
+  const { deps } = createMockDeps();
+  deps.signingSecret = 'edge-fn-signing-secret-123';
+  deps.fetchFn = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/login.php')) {
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          user: { citizen_user_id: 201, email: 'unverified@example.com', first_name: 'Ana', last_name: 'Cruz' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('verification-status.php')) {
+      return new Response(
+        JSON.stringify({ status: 'success', is_verified: false, verification_status: 'Pending' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+
+  const res = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'unverified@example.com', password: 'pw' }),
+    }),
+    deps
+  );
+
+  assert.equal(res.status, 403);
+  const body = await res.json();
+  assert.equal(body.code, 'CITIZEN_NOT_VERIFIED');
+  assert.equal(body.health_token, undefined);
+});
+
+test('GET /records rejects forged or tampered signed JWT with 401 UNAUTHENTICATED without calling repo', async () => {
+  const { deps, calls } = createMockDeps();
+  deps.signingSecret = 'edge-fn-signing-secret-123';
+
+  const forgedJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjaXRpemVuX3VzZXJfaWQiOjk5OSwiZXhwIjo5OTk5OTk5OTk5fQ.invalidsignature';
+  const res = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+      method: 'GET',
+      headers: { 'x-citizen-token': forgedJwt },
+    }),
+    deps
+  );
+
+  assert.equal(res.status, 401);
+  const body = await res.json();
+  assert.equal(body.code, 'UNAUTHENTICATED');
+  assert.equal(calls.listCitizenId, undefined);
+});

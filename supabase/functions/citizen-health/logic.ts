@@ -1,3 +1,5 @@
+import { signCitizenHealthToken, verifyCitizenHealthToken } from './token.ts';
+
 export type HealthCategory =
   | 'APPOINTMENT'
   | 'SANITATION PERMIT'
@@ -66,6 +68,7 @@ export interface CitizenHealthDeps {
   repo: CitizenHealthRepository;
   civentralApiBaseUrl: string;
   civentralCitizenApiUrl: string;
+  signingSecret?: string;
 }
 
 export const CORS_HEADERS: Record<string, string> = {
@@ -293,6 +296,172 @@ function normalizeGender(raw?: string): 'Male' | 'Female' | 'Other' {
   return 'Other';
 }
 
+function isApprovedStatus(raw?: string | null): boolean {
+  const norm = String(raw || '').trim().toLowerCase();
+  return (
+    norm === 'approved' ||
+    norm === 'ready to print' ||
+    norm === 'ready_to_print' ||
+    norm === 'ready for release' ||
+    norm === 'ready_for_release' ||
+    norm.includes('approv') ||
+    norm.includes('print') ||
+    norm.includes('ready')
+  );
+}
+
+async function handleSessionExchange(req: Request, deps: CitizenHealthDeps): Promise<Response> {
+  if (!deps.signingSecret || !deps.signingSecret.trim()) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'NOT_CONFIGURED',
+        message: 'Health session signing secret is not configured.',
+      },
+      500
+    );
+  }
+
+  const body = await req.json().catch(() => null);
+  const identifier = String(body?.identifier || body?.email || '').trim();
+  const password = String(body?.password || '').trim();
+  if (!identifier || !password) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'INVALID_REQUEST',
+        message: 'Identifier and password are required to establish a health session.',
+      },
+      400
+    );
+  }
+
+  const apiBase = deps.civentralApiBaseUrl.replace(/\/+$/, '');
+  const citizenApiBase = deps.civentralCitizenApiUrl.replace(/\/+$/, '');
+
+  const loginRes = await deps.fetchFn(`${apiBase}/login.php`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      email: identifier,
+      mobile_number: identifier,
+      identifier,
+      password,
+    }),
+  });
+
+  if (!loginRes.ok) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'UNAUTHENTICATED',
+        message: 'Invalid citizen credentials.',
+      },
+      401
+    );
+  }
+
+  const loginJson = await loginRes.json().catch(() => null);
+  if (!loginJson || (loginJson.status !== 'success' && loginJson.success !== true)) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'UNAUTHENTICATED',
+        message: loginJson?.message || 'Invalid citizen credentials.',
+      },
+      401
+    );
+  }
+
+  const user = loginJson.user || loginJson.data?.user || loginJson.data || {};
+  const citizenUserId = Number(loginJson.citizen_user_id || user.citizen_user_id || user.id || 0);
+  const email = String(loginJson.email || user.email || identifier).trim();
+
+  if (!citizenUserId || Number.isNaN(citizenUserId)) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'UNAUTHENTICATED',
+        message: 'Unable to identify citizen account.',
+      },
+      401
+    );
+  }
+
+  const qs = new URLSearchParams({ citizen_user_id: String(citizenUserId) });
+  if (email) qs.set('email', email);
+
+  const verifyRes = await deps.fetchFn(`${citizenApiBase}/verification-status.php?${qs.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+
+  if (!verifyRes.ok) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'UPSTREAM_ERROR',
+        message: 'Unable to verify your citizen status right now. Please try again shortly.',
+      },
+      502
+    );
+  }
+
+  const verifyJson = await verifyRes.json().catch(() => null);
+  if (!verifyJson || typeof verifyJson !== 'object') {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'UPSTREAM_ERROR',
+        message: 'Received an invalid response from the citizen verification service.',
+      },
+      502
+    );
+  }
+
+  const verificationStatus = String(
+    verifyJson.verification_status || verifyJson.data?.verification_status || 'Not_Submitted'
+  );
+  const isVerified =
+    verifyJson.is_verified === true ||
+    verifyJson.data?.is_verified === true ||
+    isApprovedStatus(verificationStatus);
+
+  if (!isVerified) {
+    return jsonResponse(
+      {
+        status: 'error',
+        code: 'CITIZEN_NOT_VERIFIED',
+        verification_status: verificationStatus,
+        message: 'Only verified citizens can access Health & Sanitation records.',
+      },
+      403
+    );
+  }
+
+  const vd = verifyJson.data || {};
+  const firstName = String(user.first_name || vd.first_name || 'Verified').trim();
+  const lastName = String(user.last_name || vd.last_name || 'Citizen').trim();
+  const fullName = String(user.full_name || `${firstName} ${lastName}`).trim();
+
+  const citizen: VerifiedCitizenIdentity = {
+    citizen_user_id: citizenUserId,
+    first_name: firstName,
+    last_name: lastName,
+    full_name: fullName,
+    email,
+    phone: String(user.mobile_number || user.phone || 'N/A').trim(),
+    address: String(user.address || vd.street_address || 'Caloocan City').trim(),
+    barangay: String(user.barangay || vd.barangay || 'Caloocan City').trim(),
+    birth_date: normalizeDate(user.birth_date || vd.birth_date || '1990-01-01'),
+    gender: normalizeGender(user.gender || user.sex || vd.sex),
+    citizen_id_number: verifyJson.citizen_id_number || vd.citizen_id_number,
+  };
+
+  const healthToken = await signCitizenHealthToken(citizen, deps.signingSecret);
+  return jsonResponse({ status: 'success', health_token: healthToken, citizen }, 200);
+}
+
 async function verifyCitizenSession(
   token: string,
   deps: CitizenHealthDeps
@@ -300,6 +469,34 @@ async function verifyCitizenSession(
   | { ok: true; citizen: VerifiedCitizenIdentity }
   | { ok: false; status: number; code: string; message: string; verification_status?: string }
 > {
+  if (deps.signingSecret && token.split('.').length === 3) {
+    const verifiedPayload = await verifyCitizenHealthToken(token, deps.signingSecret);
+    if (!verifiedPayload) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'UNAUTHENTICATED',
+        message: 'Invalid or expired citizen health session. Please sign in again.',
+      };
+    }
+    return {
+      ok: true,
+      citizen: {
+        citizen_user_id: verifiedPayload.citizen_user_id,
+        first_name: verifiedPayload.first_name,
+        last_name: verifiedPayload.last_name,
+        full_name: verifiedPayload.full_name,
+        email: verifiedPayload.email,
+        phone: verifiedPayload.phone,
+        address: verifiedPayload.address,
+        barangay: verifiedPayload.barangay,
+        birth_date: verifiedPayload.birth_date,
+        gender: verifiedPayload.gender,
+        citizen_id_number: verifiedPayload.citizen_id_number,
+      },
+    };
+  }
+
   const apiBase = deps.civentralApiBaseUrl.replace(/\/+$/, '');
   const citizenApiBase = deps.civentralCitizenApiUrl.replace(/\/+$/, '');
   const authHeaders = {
@@ -431,6 +628,11 @@ export async function handleCitizenHealthRequest(
   }
 
   try {
+    const pathname = new URL(req.url).pathname.replace(/\/+$/, '');
+    if (req.method === 'POST' && pathname.endsWith('/session')) {
+      return await handleSessionExchange(req, deps);
+    }
+
     const token = req.headers.get('x-citizen-token')?.trim() || '';
     if (!token) {
       return jsonResponse(

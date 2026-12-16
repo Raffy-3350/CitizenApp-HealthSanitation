@@ -137,3 +137,29 @@ test('POST sends payload with apikey and x-citizen-token and returns created rec
   assert.equal(capturedBody.category, 'SANITATION PERMIT');
   assert.equal(created.id, 'PRM-9001');
 });
+
+test('exchangeCitizenHealthSession posts credentials to /session and returns signed healthToken', async () => {
+  const mod = await import('../src/services/supabase-health-service');
+  assert.equal(typeof mod.exchangeCitizenHealthSession, 'function');
+
+  let capturedUrl = '';
+  let capturedApiKey = '';
+  const healthToken = await mod.exchangeCitizenHealthSession('suzzyjoshh@gmail.com', 'pw123', {
+    ...SAMPLE_ENV,
+    fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedApiKey = ((init?.headers as Record<string, string>) || {}).apikey || '';
+      return new Response(
+        JSON.stringify({ status: 'success', health_token: 'hdr.pay.sig' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch,
+  });
+
+  assert.equal(
+    capturedUrl,
+    'https://fenezpgytgeriefzbtal.supabase.co/functions/v1/citizen-health/session'
+  );
+  assert.equal(capturedApiKey, 'sb_publishable_test_key');
+  assert.equal(healthToken, 'hdr.pay.sig');
+});

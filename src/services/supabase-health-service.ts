@@ -69,6 +69,7 @@ export interface SupabaseHealthRequestOptions {
 }
 
 function resolveSupabaseConfig(opts?: SupabaseHealthRequestOptions): {
+  baseEndpoint: string;
   endpoint: string;
   apiKey: string;
 } {
@@ -88,8 +89,10 @@ function resolveSupabaseConfig(opts?: SupabaseHealthRequestOptions): {
     );
   }
 
+  const baseEndpoint = `${url}/functions/v1/citizen-health`;
   return {
-    endpoint: `${url}/functions/v1/citizen-health/records`,
+    baseEndpoint,
+    endpoint: `${baseEndpoint}/records`,
     apiKey,
   };
 }
@@ -130,6 +133,31 @@ async function handleResponse<T>(res: Response): Promise<T> {
     'REQUEST_FAILED',
     data?.message || `Health service request failed (HTTP ${res.status}).`
   );
+}
+
+export async function exchangeCitizenHealthSession(
+  identifier: string,
+  password: string,
+  opts?: SupabaseHealthRequestOptions
+): Promise<string> {
+  const { baseEndpoint, apiKey } = resolveSupabaseConfig(opts);
+  const fetchFn = opts?.fetchFn ?? fetch;
+
+  const res = await fetchFn(`${baseEndpoint}/session`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      apikey: apiKey,
+    },
+    body: JSON.stringify({ identifier, password }),
+  });
+
+  const payload = await handleResponse<{ status: 'success'; health_token: string }>(res);
+  if (!payload.health_token || typeof payload.health_token !== 'string') {
+    throw new HealthAccessError('REQUEST_FAILED', 'Health session response did not include a signed token.');
+  }
+  return payload.health_token;
 }
 
 export async function fetchVerifiedCitizenHealthRecords(

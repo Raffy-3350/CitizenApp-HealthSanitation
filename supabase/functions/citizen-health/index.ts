@@ -143,6 +143,7 @@ Deno.serve(async (req: Request) => {
     Deno.env.get('CIVENTRAL_API_BASE_URL') || 'https://civentral.tech/api/citizen';
   const civentralCitizenApiUrl =
     Deno.env.get('CIVENTRAL_CITIZEN_API_URL') || 'https://api-citizen.civentral.tech/api/citizen';
+  const signingSecret = Deno.env.get('CITIZEN_HEALTH_SIGNING_SECRET') || serviceRoleKey;
 
   const repo = createSupabaseRestRepo(supabaseUrl, serviceRoleKey, dbEncryptionKey);
   return handleCitizenHealthRequest(req, {
@@ -150,5 +151,6 @@ Deno.serve(async (req: Request) => {
     repo,
     civentralApiBaseUrl,
     civentralCitizenApiUrl,
+    signingSecret,
   });
 });
