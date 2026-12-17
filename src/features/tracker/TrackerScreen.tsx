@@ -4,7 +4,13 @@ import {
   fetchPublicHealthData,
   PublicSurveillanceSummaryItem,
 } from '@/src/services/supabase-health-service';
-import { evaluateNearbyWarningZones } from '@/src/utils/proximity-alerts';
+import {
+  Coordinates,
+  evaluateNearbyWarningZones,
+  formatAccuracyLabel,
+  parseMapPinMessage,
+  shouldAcceptGpsUpdate,
+} from '@/src/utils/proximity-alerts';
 import { BlurView } from 'expo-blur';
 import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -228,13 +234,37 @@ risks.forEach((risk) => {
   }
 });
 
-if (user) {
-  const userPoint = [user.latitude, user.longitude];
-  L.circle(userPoint, { radius: user.accuracy || 50, color: '#3B82F6', weight: 1.5, fillColor: '#3B82F6', fillOpacity: 0.15 }).addTo(map);
-  const userIcon = L.divIcon({ className: 'user-pin', html: '<svg width="34" height="42" viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg"><path d="M17 1C8.2 1 1 8.2 1 17c0 11.7 16 23 16 23s16-11.3 16-23C33 8.2 25.8 1 17 1z" fill="#3B82F6" stroke="white" stroke-width="3"/><circle cx="17" cy="17" r="5" fill="white"/></svg>', iconSize: [34,42], iconAnchor: [17,42] });
-  L.marker(userPoint, { icon: userIcon }).addTo(map).bindTooltip('You are here', { direction: 'top', offset: [0, -40] }).bindPopup('Your current location');
-  bounds.push(userPoint);
+const userIcon = L.divIcon({ className: 'user-pin', html: '<svg width="34" height="42" viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg"><path d="M17 1C8.2 1 1 8.2 1 17c0 11.7 16 23 16 23s16-11.3 16-23C33 8.2 25.8 1 17 1z" fill="#3B82F6" stroke="white" stroke-width="3"/><circle cx="17" cy="17" r="5" fill="white"/></svg>', iconSize: [34,42], iconAnchor: [17,42] });
+let userMarker = null;
+let userCircle = null;
+
+function placeUserPin(lat, lng, accuracy) {
+  const pt = [lat, lng];
+  if (userMarker) map.removeLayer(userMarker);
+  if (userCircle) map.removeLayer(userCircle);
+  if (accuracy && accuracy > 0) {
+    userCircle = L.circle(pt, { radius: accuracy, color: '#3B82F6', weight: 1.5, fillColor: '#3B82F6', fillOpacity: 0.14 }).addTo(map);
+  }
+  userMarker = L.marker(pt, { icon: userIcon }).addTo(map).bindTooltip('You are here (tap map to adjust)', { direction: 'top', offset: [0, -40] });
 }
+
+if (user) {
+  placeUserPin(user.latitude, user.longitude, user.accuracy || 0);
+  bounds.push([user.latitude, user.longitude]);
+}
+
+map.on('click', function(e) {
+  const lat = Number(e.latlng.lat.toFixed(6));
+  const lng = Number(e.latlng.lng.toFixed(6));
+  placeUserPin(lat, lng, 0);
+  const payload = JSON.stringify({ type: 'pin_location', latitude: lat, longitude: lng });
+  if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+    window.ReactNativeWebView.postMessage(payload);
+  } else if (window.parent && window.parent !== window) {
+    window.parent.postMessage(payload, '*');
+  }
+});
+
 if (bounds.length === 1) {
   map.setView(bounds[0], 14);
 } else if (bounds.length > 1) {
@@ -246,9 +276,50 @@ if (bounds.length === 1) {
 export function TrackerScreen() {
   const { isDarkMode } = useTheme();
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
+  const [manualCoords, setManualCoords] = useState<Coordinates | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [riskAreas, setRiskAreas] = useState<RiskArea[]>([]);
+
+  const isManualPin = manualCoords !== null;
+  const activeCoords: Coordinates | null = manualCoords
+    ? manualCoords
+    : location
+      ? { latitude: location.coords.latitude, longitude: location.coords.longitude }
+      : null;
+
+  const effectiveLocationObj: Location.LocationObject | null = useMemo(() => {
+    if (manualCoords) {
+      return {
+        coords: {
+          latitude: manualCoords.latitude,
+          longitude: manualCoords.longitude,
+          altitude: null,
+          accuracy: 0,
+          altitudeAccuracy: null,
+          heading: null,
+          speed: null,
+        },
+        timestamp: Date.now(),
+      };
+    }
+    return location;
+  }, [manualCoords, location]);
+
+  const applyGpsFix = (next: Location.LocationObject) => {
+    setLocation((prev) => {
+      if (
+        !shouldAcceptGpsUpdate(
+          prev?.coords.accuracy ?? null,
+          next.coords.accuracy ?? null,
+          false
+        )
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  };
 
   const requestLocation = async () => {
     setIsLoading(true);
@@ -262,7 +333,7 @@ export function TrackerScreen() {
           });
         });
         setPermissionDenied(false);
-        setLocation({
+        applyGpsFix({
           coords: {
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
@@ -287,7 +358,7 @@ export function TrackerScreen() {
       const currentLocation = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
-      setLocation(currentLocation);
+      applyGpsFix(currentLocation);
     } catch {
       setPermissionDenied(true);
     } finally {
@@ -297,7 +368,64 @@ export function TrackerScreen() {
 
   useEffect(() => {
     requestLocation();
+
     let cancelled = false;
+    let webWatchId: number | null = null;
+    let nativeSub: Location.LocationSubscription | null = null;
+
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+      webWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          if (cancelled) return;
+          setPermissionDenied(false);
+          applyGpsFix({
+            coords: {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              altitude: pos.coords.altitude,
+              accuracy: pos.coords.accuracy,
+              altitudeAccuracy: pos.coords.altitudeAccuracy,
+              heading: pos.coords.heading,
+              speed: pos.coords.speed,
+            },
+            timestamp: pos.timestamp,
+          });
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+      );
+    } else if (Platform.OS !== 'web') {
+      void Location.requestForegroundPermissionsAsync()
+        .then((perm) => {
+          if (cancelled || !perm.granted) return;
+          return Location.watchPositionAsync(
+            {
+              accuracy: Location.Accuracy.BestForNavigation,
+              timeInterval: 3000,
+              distanceInterval: 5,
+            },
+            (loc) => {
+              if (!cancelled) applyGpsFix(loc);
+            }
+          );
+        })
+        .then((sub) => {
+          if (sub) {
+            if (cancelled) sub.remove();
+            else nativeSub = sub;
+          }
+        })
+        .catch(() => {});
+    }
+
+    const onWebMessage = (event: MessageEvent) => {
+      const pinned = parseMapPinMessage(event.data);
+      if (pinned) setManualCoords(pinned);
+    };
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('message', onWebMessage);
+    }
+
     void fetchPublicHealthData()
       .then((data) => {
         if (!cancelled) {
@@ -305,34 +433,39 @@ export function TrackerScreen() {
         }
       })
       .catch(() => {});
+
     return () => {
       cancelled = true;
+      if (webWatchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(webWatchId);
+      }
+      if (nativeSub) {
+        nativeSub.remove();
+      }
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.removeEventListener('message', onWebMessage);
+      }
     };
   }, []);
 
   const proximity = useMemo(
-    () =>
-      evaluateNearbyWarningZones(
-        location
-          ? { latitude: location.coords.latitude, longitude: location.coords.longitude }
-          : null,
-        riskAreas,
-        2000
-      ),
-    [location, riskAreas]
+    () => evaluateNearbyWarningZones(activeCoords, riskAreas, 2000),
+    [activeCoords, riskAreas]
   );
 
   const displayedZones = useMemo(() => {
-    if (location) {
+    if (activeCoords) {
       return proximity.nearbyZones;
     }
     return riskAreas.slice(0, 3);
-  }, [location, proximity.nearbyZones, riskAreas]);
+  }, [activeCoords, proximity.nearbyZones, riskAreas]);
 
   const mapHtml = useMemo(
-    () => getLeafletMapHtml(riskAreas, location, isDarkMode),
-    [riskAreas, isDarkMode, location]
+    () => getLeafletMapHtml(riskAreas, effectiveLocationObj, isDarkMode),
+    [riskAreas, isDarkMode, effectiveLocationObj]
   );
+
+  const accuracyBadgeText = formatAccuracyLabel(location?.coords.accuracy ?? null, isManualPin);
 
   return (
     <View style={[styles.container, isDarkMode && styles.containerDark]}>
@@ -374,6 +507,10 @@ export function TrackerScreen() {
               source={{ html: mapHtml }}
               style={styles.map}
               javaScriptEnabled
+              onMessage={(event) => {
+                const pinned = parseMapPinMessage(event.nativeEvent.data);
+                if (pinned) setManualCoords(pinned);
+              }}
             />
           )}
           <BlurView
@@ -409,7 +546,7 @@ export function TrackerScreen() {
           </BlurView>
         </View>
 
-        {location ? (
+        {activeCoords ? (
           <View
             style={[
               styles.permissionCard,
@@ -432,12 +569,24 @@ export function TrackerScreen() {
               </Text>
               <Text style={[styles.permissionText, isDarkMode && styles.textMuted]}>
                 {proximity.isNearWarningZone
-                  ? `${proximity.nearestZone?.name} reported in ${proximity.nearestZone?.barangay}. Take precautions in this area.`
+                  ? `${proximity.nearestZone?.name} reported in ${proximity.nearestZone?.barangay}. (${accuracyBadgeText} • Tap map to adjust pin)`
                   : proximity.nearestZone
-                    ? `No active health warnings within 2 km. Nearest monitored report is ${proximity.nearestZone.distanceLabel} away (${proximity.nearestZone.barangay}).`
-                    : 'No active health warning zones reported near your location.'}
+                    ? `No active warnings within 2 km. Nearest is ${proximity.nearestZone.distanceLabel} away (${proximity.nearestZone.barangay}). (${accuracyBadgeText} • Tap map to adjust pin)`
+                    : `No active health warning zones reported near your location. (${accuracyBadgeText})`}
               </Text>
             </View>
+            {isManualPin ? (
+              <TouchableOpacity
+                style={styles.permissionButton}
+                onPress={() => {
+                  setManualCoords(null);
+                  void requestLocation();
+                }}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.permissionButtonText}>Use GPS</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : null}
 

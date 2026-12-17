@@ -91,3 +91,60 @@ export function evaluateNearbyWarningZones<T extends GeoWarningZone>(
     nearbyZones,
   };
 }
+
+export function parseMapPinMessage(raw: unknown): Coordinates | null {
+  let obj: any = raw;
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || obj.type !== 'pin_location') {
+    return null;
+  }
+  const lat = Number(obj.latitude);
+  const lng = Number(obj.longitude);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return null;
+  }
+  return { latitude: lat, longitude: lng };
+}
+
+export function shouldAcceptGpsUpdate(
+  currentAccuracy: number | null | undefined,
+  nextAccuracy: number | null | undefined,
+  isManualPin: boolean
+): boolean {
+  if (isManualPin) return false;
+  if (currentAccuracy === null || currentAccuracy === undefined || !Number.isFinite(currentAccuracy)) {
+    return true;
+  }
+  if (nextAccuracy === null || nextAccuracy === undefined || !Number.isFinite(nextAccuracy)) {
+    return true;
+  }
+  // Always accept tighter fixes, or fixes within 1.5x of current accuracy (so moving users update smoothly)
+  return nextAccuracy <= Math.max(currentAccuracy * 1.5, 50);
+}
+
+export function formatAccuracyLabel(
+  accuracyMeters: number | null | undefined,
+  isManualPin: boolean
+): string {
+  if (isManualPin) return 'Pinned manually';
+  if (accuracyMeters === null || accuracyMeters === undefined || !Number.isFinite(accuracyMeters)) {
+    return 'Locating...';
+  }
+  if (accuracyMeters <= 50) {
+    return `GPS ±${Math.round(accuracyMeters)} m`;
+  }
+  return `Approx ±${formatDistance(accuracyMeters)}`;
+}

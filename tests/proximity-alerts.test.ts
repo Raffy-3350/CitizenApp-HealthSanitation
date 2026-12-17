@@ -82,3 +82,40 @@ test('evaluateNearbyWarningZones handles missing user coordinates safely', () =>
   assert.equal(result.nearbyZones.length, 0);
   assert.equal(result.nearestZone, null);
 });
+
+test('parseMapPinMessage validates tap-to-pin payloads from WebView and web iframe', async () => {
+  const mod = await import('../src/utils/proximity-alerts');
+  assert.equal(typeof mod.parseMapPinMessage, 'function');
+
+  assert.deepEqual(
+    mod.parseMapPinMessage(JSON.stringify({ type: 'pin_location', latitude: 14.6589, longitude: 120.9732 })),
+    { latitude: 14.6589, longitude: 120.9732 }
+  );
+  assert.deepEqual(
+    mod.parseMapPinMessage({ type: 'pin_location', latitude: 14.7497, longitude: 121.0372 }),
+    { latitude: 14.7497, longitude: 121.0372 }
+  );
+  assert.equal(mod.parseMapPinMessage({ type: 'other', latitude: 14.6, longitude: 120.9 }), null);
+  assert.equal(mod.parseMapPinMessage({ type: 'pin_location', latitude: 999, longitude: 120.9 }), null);
+  assert.equal(mod.parseMapPinMessage('invalid-json'), null);
+});
+
+test('shouldAcceptGpsUpdate ignores GPS updates while manual pin is active and prefers tighter accuracy', async () => {
+  const mod = await import('../src/utils/proximity-alerts');
+  assert.equal(typeof mod.shouldAcceptGpsUpdate, 'function');
+
+  assert.equal(mod.shouldAcceptGpsUpdate(null, 500, false), true);
+  assert.equal(mod.shouldAcceptGpsUpdate(500, 15, false), true);
+  assert.equal(mod.shouldAcceptGpsUpdate(15, 800, false), false);
+  assert.equal(mod.shouldAcceptGpsUpdate(500, 10, true), false);
+});
+
+test('formatAccuracyLabel formats manual pin, GPS precision, and coarse IP estimates clearly', async () => {
+  const mod = await import('../src/utils/proximity-alerts');
+  assert.equal(typeof mod.formatAccuracyLabel, 'function');
+
+  assert.equal(mod.formatAccuracyLabel(12, true), 'Pinned manually');
+  assert.equal(mod.formatAccuracyLabel(12, false), 'GPS ±12 m');
+  assert.equal(mod.formatAccuracyLabel(450, false), 'Approx ±450 m');
+  assert.equal(mod.formatAccuracyLabel(1850, false), 'Approx ±1.9 km');
+});
