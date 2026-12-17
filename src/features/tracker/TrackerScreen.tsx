@@ -4,6 +4,7 @@ import {
   fetchPublicHealthData,
   PublicSurveillanceSummaryItem,
 } from '@/src/services/supabase-health-service';
+import { evaluateNearbyWarningZones } from '@/src/utils/proximity-alerts';
 import { BlurView } from 'expo-blur';
 import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -229,9 +230,28 @@ export function TrackerScreen() {
     };
   }, []);
 
+  const proximity = useMemo(
+    () =>
+      evaluateNearbyWarningZones(
+        location
+          ? { latitude: location.coords.latitude, longitude: location.coords.longitude }
+          : null,
+        riskAreas,
+        2000
+      ),
+    [location, riskAreas]
+  );
+
+  const displayedZones = useMemo(() => {
+    if (location) {
+      return proximity.nearbyZones;
+    }
+    return riskAreas.slice(0, 3);
+  }, [location, proximity.nearbyZones, riskAreas]);
+
   const mapHtml = useMemo(
-    () => getLeafletMapHtml(riskAreas, location, isDarkMode),
-    [riskAreas, isDarkMode, location]
+    () => getLeafletMapHtml(displayedZones, location, isDarkMode),
+    [displayedZones, isDarkMode, location]
   );
 
   return (
@@ -241,7 +261,7 @@ export function TrackerScreen() {
           <View style={styles.titleRow}>
             <View>
               <Text style={[styles.headerTitle, isDarkMode && styles.textLight]}>Public Health Map</Text>
-              <Text style={[styles.headerSubtitle, isDarkMode && styles.textMuted]}>Caloocan barangay disease cases & cluster tracking.</Text>
+              <Text style={[styles.headerSubtitle, isDarkMode && styles.textMuted]}>Nearby health warning zones within 2 km of your location.</Text>
             </View>
             <View style={styles.locationIcon}><IconSymbol name="map" size={22} color="#176B87" /></View>
           </View>
@@ -281,18 +301,26 @@ export function TrackerScreen() {
             tint={isDarkMode ? 'dark' : 'light'}
             style={styles.legendOverlay}
           >
-            <Text style={[styles.legendTitle, isDarkMode && styles.textLight]}>Surveillance Case Dots</Text>
+            <Text style={[styles.legendTitle, isDarkMode && styles.textLight]}>
+              {location
+                ? proximity.isNearWarningZone
+                  ? `Nearby Warning Zones (${proximity.nearbyZones.length})`
+                  : 'Area Status: Clear (Within 2 km)'
+                : 'Nearest Monitored Zones'}
+            </Text>
             <View style={styles.legendGrid}>
-              {riskAreas.length === 0 ? (
+              {displayedZones.length === 0 ? (
                 <Text style={[styles.legendText, isDarkMode && styles.textMuted]}>
-                  No active surveillance clusters reported.
+                  {location
+                    ? 'No warning zones within 2 km of your location.'
+                    : 'No active surveillance clusters reported.'}
                 </Text>
               ) : (
-                riskAreas.map((risk) => (
+                displayedZones.map((risk) => (
                   <View key={risk.id} style={styles.legendItem}>
                     <View style={[styles.legendDot, { backgroundColor: risk.color }]} />
                     <Text style={[styles.legendText, isDarkMode && styles.textMuted]}>
-                      {risk.name} ({risk.casesCount} dots)
+                      {risk.name} {'distanceLabel' in risk ? `(${(risk as any).distanceLabel})` : `(${risk.barangay})`}
                     </Text>
                   </View>
                 ))
@@ -301,33 +329,69 @@ export function TrackerScreen() {
           </BlurView>
         </View>
 
+        {location ? (
+          <View
+            style={[
+              styles.permissionCard,
+              isDarkMode && styles.cardDark,
+              proximity.isNearWarningZone
+                ? { borderLeftWidth: 4, borderLeftColor: '#DC2626' }
+                : { borderLeftWidth: 4, borderLeftColor: '#10B981' },
+            ]}
+          >
+            <IconSymbol
+              name={proximity.isNearWarningZone ? 'exclamationmark.triangle.fill' : 'checkmark.seal.fill'}
+              size={24}
+              color={proximity.isNearWarningZone ? '#DC2626' : '#10B981'}
+            />
+            <View style={styles.permissionCopy}>
+              <Text style={[styles.permissionTitle, isDarkMode && styles.textLight]}>
+                {proximity.isNearWarningZone
+                  ? `Warning Zone Nearby (${proximity.nearestZone?.distanceLabel})`
+                  : 'You Are in a Clear Area'}
+              </Text>
+              <Text style={[styles.permissionText, isDarkMode && styles.textMuted]}>
+                {proximity.isNearWarningZone
+                  ? `${proximity.nearestZone?.name} reported in ${proximity.nearestZone?.barangay}. Take precautions in this area.`
+                  : proximity.nearestZone
+                    ? `No active health warnings within 2 km. Nearest monitored report is ${proximity.nearestZone.distanceLabel} away (${proximity.nearestZone.barangay}).`
+                    : 'No active health warning zones reported near your location.'}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {permissionDenied ? (
           <View style={[styles.permissionCard, isDarkMode && styles.cardDark]}>
             <IconSymbol name="location.fill" size={26} color="#DC2626" />
-            <View style={styles.permissionCopy}><Text style={[styles.permissionTitle, isDarkMode && styles.textLight]}>Location access is off</Text><Text style={[styles.permissionText, isDarkMode && styles.textMuted]}>Grant permission to center the map on your area.</Text></View>
+            <View style={styles.permissionCopy}><Text style={[styles.permissionTitle, isDarkMode && styles.textLight]}>Location access is off</Text><Text style={[styles.permissionText, isDarkMode && styles.textMuted]}>Enable location to check if you are near any health warning zone.</Text></View>
             <TouchableOpacity style={styles.permissionButton} onPress={requestLocation} activeOpacity={0.85}><Text style={styles.permissionButtonText}>Grant</Text></TouchableOpacity>
           </View>
         ) : null}
 
-        {/* Risk Status Cards List with Case Counts */}
+        {/* Nearby Warning Zones List */}
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, isDarkMode && styles.textLight]}>Barangay Infection Clusters</Text>
+          <Text style={[styles.sectionTitle, isDarkMode && styles.textLight]}>
+            {location ? 'Nearby Warning Zones (Within 2 km)' : 'Top Monitored Areas'}
+          </Text>
         </View>
 
         <View style={styles.riskGrid}>
-          {riskAreas.length === 0 ? (
+          {displayedZones.length === 0 ? (
             <View style={[styles.riskCard, isDarkMode && styles.riskCardDark]}>
               <View style={styles.riskInfo}>
                 <Text style={[styles.riskName, isDarkMode && styles.textLight]}>
-                  No Active Surveillance Clusters
+                  {location ? 'No Warning Zones Nearby' : 'No Active Surveillance Clusters'}
                 </Text>
                 <Text style={[styles.riskDetail, isDarkMode && styles.textMuted]}>
-                  Live anonymized barangay disease alerts from Caloocan City Health Office will appear here automatically.
+                  {location
+                    ? 'You will be alerted here if an active health warning is reported within 2 km of your location.'
+                    : 'Live anonymized barangay disease alerts from Caloocan City Health Office will appear here automatically.'}
                 </Text>
               </View>
             </View>
           ) : (
-            riskAreas.map((risk) => (
+            displayedZones.map((risk) => (
               <View key={risk.id} style={[styles.riskCard, isDarkMode && styles.riskCardDark]}>
                 <View style={[styles.circleBadgeWrapper, { backgroundColor: risk.color + '1F' }]}>
                   <View style={[styles.circleBadgeInner, { backgroundColor: risk.color }]} />
@@ -336,7 +400,9 @@ export function TrackerScreen() {
                   <View style={styles.riskHeaderRow}>
                     <Text style={[styles.riskName, isDarkMode && styles.textLight]}>{risk.name}</Text>
                     <View style={[styles.barangayTag, isDarkMode && styles.barangayTagDark]}>
-                      <Text style={styles.barangayTagText}>{risk.barangay} • {risk.district}</Text>
+                      <Text style={styles.barangayTagText}>
+                        {risk.barangay}{'distanceLabel' in risk ? ` • ${(risk as any).distanceLabel}` : ''}
+                      </Text>
                     </View>
                   </View>
                   <Text style={[styles.riskDetail, isDarkMode && styles.textMuted]}>{risk.description}</Text>
@@ -346,7 +412,7 @@ export function TrackerScreen() {
                     <Text style={[styles.radiusText, { color: risk.color }]}>{risk.status}</Text>
                   </View>
                   <View style={[styles.casesCountBadge, { backgroundColor: risk.color + '1F', borderColor: risk.color + '4D' }]}>
-                    <Text style={[styles.casesCountText, { color: risk.color }]}>{risk.casesCount} Case Dots</Text>
+                    <Text style={[styles.casesCountText, { color: risk.color }]}>{risk.casesCount} Reports</Text>
                   </View>
                 </View>
               </View>
