@@ -224,68 +224,16 @@ export class ProfileService {
   }
 
   /**
-   * Fetch Family Members for Citizen
+   * Initial Family Members (empty until linked via verified backend records)
    */
   static getInitialFamilyMembers(): FamilyMember[] {
-    return [
-      {
-        id: 'FAM-001',
-        fullName: 'Maria Teresa Santos',
-        relationship: 'Spouse',
-        birthDate: '1992-05-14',
-        citizenId: 'CIV-2026-00412',
-        gender: 'Female',
-        contactNumber: '0917-889-2104',
-      },
-      {
-        id: 'FAM-002',
-        fullName: 'Lucas Gabriel Santos',
-        relationship: 'Child',
-        birthDate: '2019-11-20',
-        citizenId: 'CIV-2026-00891',
-        gender: 'Male',
-      },
-    ];
+    return [];
   }
 
   /**
-   * Fetch Health Records & Immunization History for Citizen
+   * Initial Health Records (populated live from verified Supabase health records store)
    */
   static getInitialHealthRecords(): HealthRecord[] {
-    return [
-      {
-        id: 'HLT-201',
-        title: 'COVID-19 Bivalent Booster Vaccine',
-        type: 'Immunization',
-        date: '2026-03-12',
-        facility: 'Caloocan City Main Health Center (Grace Park)',
-        doctor: 'Dr. Maria Clara Reyes, MD',
-        status: 'Verified',
-        details: 'Pfizer-BioNTech Bivalent Vaccine Lot #PF-9921. Patient exhibited no adverse reaction during the 15-minute observation period. Immunization recorded in City Health Registry.',
-        dosageOrResult: 'Dose 3 (Booster) - 0.3 mL',
-      },
-      {
-        id: 'HLT-202',
-        title: 'Annual Sanitary & Medical Clearance Checkup',
-        type: 'Medical Clearance',
-        date: '2026-01-18',
-        facility: 'Barangay 171 Primary Care Clinic',
-        doctor: 'Dr. Juan Carlos Santos, MD',
-        status: 'Completed',
-        details: 'Routine physical examination, chest X-ray screening, and vital signs assessment. Patient fit for community activity and food handler permit compliance.',
-        dosageOrResult: 'Cleared for Sanitary Permit',
-      },
-      {
-        id: 'HLT-203',
-        title: 'Influenza (Quadrivalent) Vaccine 2026',
-        type: 'Immunization',
-        date: '2025-10-05',
-        facility: 'Caloocan District 1 Mobile Health Unit',
-        doctor: 'Dr. Angela Soriano, MD',
-        status: 'Completed',
-        details: 'Annual seasonal flu vaccine administered in left deltoid. Patient advised on standard hydration and mild fever management.',
-        dosageOrResult: 'Single Dose - 0.5 mL',
-      },
-    ];
+    return [];
   }
 }

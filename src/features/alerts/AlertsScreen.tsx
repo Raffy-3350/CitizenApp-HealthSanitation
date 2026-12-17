@@ -1,4 +1,8 @@
 import { useTheme } from '@/src/context/ThemeContext';
+import {
+  fetchPublicHealthData,
+  PublicSurveillanceSummaryItem,
+} from '@/src/services/supabase-health-service';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -41,72 +45,31 @@ export interface DiseasePin {
   cases: number;
 }
 
-const DISEASES: DiseasePin[] = [
-  {
-    id: 'dengue',
-    name: 'Dengue',
-    color: '#EF4444',
-    radius: 420,
-    lat: 14.655,
-    lng: 120.973,
-    iconName: 'water',
-    risk: 'High',
-    probability: 78,
-    insight:
-      'Stagnant water detected in 3 flood-prone zones. Aedes aegypti breeding confirmed by barangay health workers along low-lying creek areas.',
-    action:
-      'Eliminate standing water, use mosquito repellent, wear long sleeves from dusk to dawn.',
-    cases: 14,
-  },
-  {
-    id: 'lepto',
-    name: 'Leptospirosis',
-    color: '#F97316',
-    radius: 340,
-    lat: 14.644,
-    lng: 120.959,
-    iconName: 'rainy',
-    risk: 'Moderate',
-    probability: 54,
-    insight:
-      'Flood residue and rodent activity reported near drainage channels. Risk elevated post-rainfall in Zones 4 and 7.',
-    action:
-      'Avoid wading in floodwater, wear rubber boots, report dead rodents to your barangay health center.',
-    cases: 6,
-  },
-  {
-    id: 'rabies',
-    name: 'Rabies',
-    color: '#EAB308',
-    radius: 280,
-    lat: 14.661,
-    lng: 120.962,
-    iconName: 'paw',
-    risk: 'Moderate',
-    probability: 41,
-    insight:
-      '2 animal bite incidents reported this week. Stray animal population density above threshold in adjacent barangay.',
-    action:
-      'Report stray animals, get pets vaccinated, seek immediate treatment for any animal bite.',
-    cases: 3,
-  },
-  {
-    id: 'malaria',
-    name: 'Malaria',
-    color: '#A855F7',
-    radius: 240,
-    lat: 14.638,
-    lng: 120.978,
-    iconName: 'bug',
-    risk: 'Low',
-    probability: 18,
-    insight:
-      'Vector control spraying completed. Anopheles mosquito activity monitored. No active cases confirmed this month.',
-    action:
-      'Use insect repellent, sleep under treated nets, participate in community clean-up drives.',
-    cases: 0,
-  },
-];
+function mapSummaryToDiseasePin(item: PublicSurveillanceSummaryItem): DiseasePin {
+  let hash = 0;
+  for (let i = 0; i < item.barangay.length; i++) {
+    hash = (hash * 31 + item.barangay.charCodeAt(i)) % 10000;
+  }
+  const lat = CALOOCAN_CENTER[0] + ((hash % 100) / 100 - 0.5) * 0.04;
+  const lng = CALOOCAN_CENTER[1] + ((Math.floor(hash / 100) % 100) / 100 - 0.5) * 0.04;
+  const color =
+    item.risk === 'High' ? '#EF4444' : item.risk === 'Moderate' ? '#F97316' : '#22C55E';
+  const probability = item.risk === 'High' ? 75 : item.risk === 'Moderate' ? 50 : 25;
+  return {
+    id: item.id,
+    name: item.disease,
+    color,
+    radius: Math.min(480, 240 + item.cases * 20),
+    lat,
+    lng,
+    iconName: 'alert-circle',
+    risk: item.risk,
+    probability,
+    insight: `${item.cases} anonymized surveillance report${item.cases === 1 ? '' : 's'} logged in ${item.barangay}.`,
+    action: 'Follow Caloocan City Health Office advisories and report sanitation concerns via the Health Hub.',
+    cases: item.cases,
+  };
+}
 
 const RISK_COLORS = {
   High: '#EF4444',
@@ -117,6 +80,7 @@ const RISK_COLORS = {
 // ─── Leaflet HTML Generator ───────────────────────────────────────────────────
 
 function getLeafletMapHtml(
+  diseases: DiseasePin[],
   mapStyle: 'standard' | 'satellite',
   isFocusedOnBarangay: boolean
 ): string {
@@ -129,7 +93,7 @@ function getLeafletMapHtml(
       : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
   const boundsJson = JSON.stringify(CALOOCAN_BOUNDS);
   const diseasesJson = JSON.stringify(
-    DISEASES.map((d) => ({ id: d.id, name: d.name, color: d.color, radius: d.radius, lat: d.lat, lng: d.lng, risk: d.risk }))
+    diseases.map((d) => ({ id: d.id, name: d.name, color: d.color, radius: d.radius, lat: d.lat, lng: d.lng, risk: d.risk }))
   ).replace(/</g, '\\u003c');
 
   return `<!DOCTYPE html>
@@ -307,12 +271,27 @@ export function AlertsScreen() {
   const [showLocationBanner, setShowLocationBanner] = useState(false);
   const [selectedDisease, setSelectedDisease] = useState<DiseasePin | null>(null);
   const [activeFilter, setActiveFilter] = useState<string | null>(null);
+  const [diseases, setDiseases] = useState<DiseasePin[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPublicHealthData()
+      .then((data) => {
+        if (!cancelled) {
+          setDiseases(data.surveillance_summary.map(mapSummaryToDiseasePin));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mapHtml = useMemo(
-    () => getLeafletMapHtml(mapStyle, isFocusedOnBarangay),
-    [mapStyle, isFocusedOnBarangay]
+    () => getLeafletMapHtml(diseases, mapStyle, isFocusedOnBarangay),
+    [diseases, mapStyle, isFocusedOnBarangay]
   );
 
   // ── Handlers ────────────────────────────────────────────────────────────────
@@ -399,7 +378,7 @@ export function AlertsScreen() {
             contentContainerStyle={styles.chipsScroll}
             pointerEvents="auto"
           >
-            {DISEASES.map((d) => {
+            {diseases.map((d) => {
               const isActive = activeFilter === d.id;
               return (
                 <TouchableOpacity
@@ -476,7 +455,7 @@ export function AlertsScreen() {
             Surveillance Zones
           </Text>
           <View style={styles.nativeMarkerRow}>
-            {DISEASES.map((d) => (
+            {diseases.map((d) => (
               <View key={d.id} style={styles.nativeMarkerItem}>
                 <NativePulseMarker color={d.color} onPress={() => handleDiseaseChip(d)} />
                 <Text style={[styles.nativeMarkerLabel, { color: textMuted }]} numberOfLines={1}>

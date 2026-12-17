@@ -135,6 +135,69 @@ async function handleResponse<T>(res: Response): Promise<T> {
   );
 }
 
+export interface PublicDoctorOption {
+  id: number;
+  name: string;
+  department: string;
+}
+
+export interface PublicSurveillanceSummaryItem {
+  id: string;
+  disease: string;
+  barangay: string;
+  cases: number;
+  risk: 'High' | 'Moderate' | 'Low';
+  status: string;
+}
+
+export interface PublicAnnouncementItem {
+  id: string;
+  title: string;
+  body: string;
+  category: 'Broadcast' | 'Domain Update' | 'Emergency Alert' | 'Service Status';
+  department: string;
+  timestamp: string;
+}
+
+export interface PublicHealthDataResponse {
+  doctors: PublicDoctorOption[];
+  health_centers: string[];
+  surveillance_summary: PublicSurveillanceSummaryItem[];
+  announcements: PublicAnnouncementItem[];
+}
+
+export async function fetchPublicHealthData(
+  opts?: SupabaseHealthRequestOptions
+): Promise<PublicHealthDataResponse> {
+  const { baseEndpoint, apiKey } = resolveSupabaseConfig(opts);
+  const fetchFn = opts?.fetchFn ?? fetch;
+
+  const res = await fetchFn(`${baseEndpoint}/public-data`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      apikey: apiKey,
+    },
+  });
+
+  const payload = await handleResponse<{
+    status: 'success';
+    doctors?: PublicDoctorOption[];
+    health_centers?: string[];
+    surveillance_summary?: PublicSurveillanceSummaryItem[];
+    announcements?: PublicAnnouncementItem[];
+  }>(res);
+
+  return {
+    doctors: Array.isArray(payload.doctors) ? payload.doctors : [],
+    health_centers: Array.isArray(payload.health_centers) ? payload.health_centers : [],
+    surveillance_summary: Array.isArray(payload.surveillance_summary)
+      ? payload.surveillance_summary
+      : [],
+    announcements: Array.isArray(payload.announcements) ? payload.announcements : [],
+  };
+}
+
 export async function exchangeCitizenHealthSession(
   identifier: string,
   password: string,

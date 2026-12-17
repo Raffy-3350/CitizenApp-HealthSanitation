@@ -4,6 +4,7 @@ import { IconSymbol } from "@/src/components/ui/icon-symbol";
 import { useLanguage } from "@/src/context/LanguageContext";
 import { useTheme } from "@/src/context/ThemeContext";
 import { AuthService } from "@/src/services/auth-service";
+import { useHealthRecordsState } from "@/src/services/health-records-store";
 import {
   CitizenProfileData,
   FamilyMember,
@@ -733,9 +734,46 @@ export function ProfileScreen() {
   const [famCitizenId, setFamCitizenId] = useState("");
   const [famContactNumber, setFamContactNumber] = useState("");
 
-  // Health Records & History State
+  // Health Records & History State (live from verified Supabase store)
+  const { records: liveSupabaseHealthRecords, refresh: refreshLiveHealthRecords } = useHealthRecordsState();
   const [healthRecords, setHealthRecords] = useState<HealthRecord[]>(ProfileService.getInitialHealthRecords());
   const [selectedHealthRecord, setSelectedHealthRecord] = useState<HealthRecord | null>(null);
+
+  useEffect(() => {
+    if (isGuestMode) {
+      setHealthRecords([]);
+      return;
+    }
+    void refreshLiveHealthRecords();
+  }, [isGuestMode, refreshLiveHealthRecords]);
+
+  useEffect(() => {
+    if (isGuestMode) {
+      setHealthRecords([]);
+      return;
+    }
+    const mapped: HealthRecord[] = liveSupabaseHealthRecords.map((r) => ({
+      id: r.id,
+      title: r.title,
+      type:
+        r.category === "IMMUNIZATION RECORD"
+          ? "Immunization"
+          : r.category === "SANITATION PERMIT"
+            ? "Medical Clearance"
+            : "Consultation",
+      date: r.certificateDate || (r.createdAt ? r.createdAt.slice(0, 10) : ""),
+      facility: r.address || "Caloocan City Health Center",
+      doctor: "Caloocan City Health Office",
+      status:
+        r.status === "Verified"
+          ? "Verified"
+          : r.status === "In Progress"
+            ? "Pending Review"
+            : "Pending Review",
+      details: r.description,
+    }));
+    setHealthRecords(mapped);
+  }, [isGuestMode, liveSupabaseHealthRecords]);
 
   // Accordion / Dropdown Expanded States
   const [isFamilyExpanded, setIsFamilyExpanded] = useState(false);

@@ -163,3 +163,38 @@ test('exchangeCitizenHealthSession posts credentials to /session and returns sig
   assert.equal(capturedApiKey, 'sb_publishable_test_key');
   assert.equal(healthToken, 'hdr.pay.sig');
 });
+
+test('fetchPublicHealthData fetches doctors, surveillance_summary, and announcements from /public-data', async () => {
+  const mod = await import('../src/services/supabase-health-service');
+  assert.equal(typeof mod.fetchPublicHealthData, 'function');
+
+  let capturedUrl = '';
+  const data = await mod.fetchPublicHealthData({
+    ...SAMPLE_ENV,
+    fetchFn: (async (input: RequestInfo | URL) => {
+      capturedUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          doctors: [{ id: 1, name: 'Dr. Elena Reyes', department: 'Health Center Services' }],
+          health_centers: ['Caloocan City Main Health Center'],
+          surveillance_summary: [
+            { id: 'dengue-barangay-8', disease: 'Dengue', barangay: 'Barangay 8', cases: 2, risk: 'High', status: 'Active' },
+          ],
+          announcements: [
+            { id: 'ANN-5', title: 'Free Flu Vaccination', body: 'Open today', category: 'Broadcast', department: 'City Health Office', timestamp: '2026-12-16' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch,
+  });
+
+  assert.equal(
+    capturedUrl,
+    'https://fenezpgytgeriefzbtal.supabase.co/functions/v1/citizen-health/public-data'
+  );
+  assert.equal(data.doctors.length, 1);
+  assert.equal(data.surveillance_summary.length, 1);
+  assert.equal(data.announcements.length, 1);
+});

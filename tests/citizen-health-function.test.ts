@@ -546,3 +546,51 @@ test('GET /records rejects forged or tampered signed JWT with 401 UNAUTHENTICATE
   assert.equal(body.code, 'UNAUTHENTICATED');
   assert.equal(calls.listCitizenId, undefined);
 });
+
+test('GET /public-data returns active doctors, announcements, and anonymized surveillance summary without patient PII', async () => {
+  const { deps } = createMockDeps({
+    repo: {
+      async listPublicData() {
+        return {
+          employees: [
+            { id: 1, first_name: 'Elena', last_name: 'Reyes', title: 'Dr.', department: 'Health Center Services', email: 'secret@lgu.ph' },
+            { id: 2, first_name: 'Marco', last_name: 'Cruz', role: 'Physician', department: 'Pediatrics' },
+          ],
+          surveillanceCases: [
+            { disease: 'Dengue', barangay: 'Barangay 8', status: 'Confirmed', severity: 'High', patient_name: 'PRIVATE NAME', contact_number: '09170000000' },
+            { disease: 'Dengue', barangay: 'Barangay 8', status: 'Suspected', severity: 'Moderate', patient_name: 'PRIVATE NAME 2' },
+            { disease: 'Leptospirosis', barangay: 'Barangay 171', status: 'Confirmed', severity: 'Low', patient_name: 'PRIVATE NAME 3' },
+          ],
+          announcements: [
+            { id: 5, title: 'Free Flu Vaccination', body: 'Available at Caloocan City Health Center.', category: 'Health Advisory', author: 'City Health Office', created_at: '2026-12-16T08:00:00Z' },
+          ],
+        };
+      },
+    },
+  });
+
+  const res = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/public-data', {
+      method: 'GET',
+    }),
+    deps
+  );
+
+  assert.equal(res.status, 200);
+  const rawText = await res.text();
+  assert.equal(rawText.includes('PRIVATE NAME'), false, 'must never leak patient_name');
+  assert.equal(rawText.includes('09170000000'), false, 'must never leak contact_number');
+  assert.equal(rawText.includes('secret@lgu.ph'), false, 'must never leak staff email');
+
+  const body = JSON.parse(rawText);
+  assert.equal(body.status, 'success');
+  assert.equal(body.doctors.length, 2);
+  assert.equal(body.doctors[0].name, 'Dr. Elena Reyes');
+  assert.equal(body.surveillance_summary.length, 2);
+  const dengue = body.surveillance_summary.find((s: any) => s.disease === 'Dengue');
+  assert.equal(dengue.cases, 2);
+  assert.equal(dengue.barangay, 'Barangay 8');
+  assert.equal(dengue.risk, 'High');
+  assert.equal(body.announcements.length, 1);
+  assert.equal(body.announcements[0].title, 'Free Flu Vaccination');
+});

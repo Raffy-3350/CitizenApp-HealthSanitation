@@ -1,5 +1,9 @@
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
+import {
+  fetchPublicHealthData,
+  PublicSurveillanceSummaryItem,
+} from '@/src/services/supabase-health-service';
 import { BlurView } from 'expo-blur';
 import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -10,64 +14,59 @@ import { styles } from './styles/TrackerScreen.styles';
 const CALOOCAN_CENTER = { latitude: 14.6507, longitude: 120.9679 };
 const CALOOCAN_BOUNDS = [[14.58, 120.90], [14.82, 121.15]];
 
-const RISK_AREAS = [
-  {
-    id: 'dengue',
-    name: 'Dengue Risk',
-    barangay: 'Brgy. 12 (Dagat-Dagatan)',
-    district: 'District 2',
-    color: '#DC2626',
-    latitude: 14.655,
-    longitude: 120.973,
-    radius: 450,
-    status: 'High Alert',
-    casesCount: 14,
-    description: '14 active infection clusters reported near low-lying creek'
-  },
-  {
-    id: 'leptospirosis',
-    name: 'Leptospirosis Risk',
-    barangay: 'Brgy. 28 (Maypajo)',
-    district: 'District 2',
-    color: '#F97316',
-    latitude: 14.644,
-    longitude: 120.959,
-    radius: 380,
-    status: 'Moderate',
-    casesCount: 6,
-    description: '6 floodwater exposure cases post-heavy rainfall'
-  },
-  {
-    id: 'rabies',
-    name: 'Rabies Risk',
-    barangay: 'Brgy. 171 (Bagumbong)',
-    district: 'District 1',
-    color: '#EAB308',
-    latitude: 14.661,
-    longitude: 120.962,
-    radius: 320,
-    status: 'Monitored',
-    casesCount: 3,
-    description: '3 reported animal bite surveillance incidents'
-  },
-  {
-    id: 'malaria',
-    name: 'Malaria Control',
-    barangay: 'Brgy. 176 (Bagong Silang)',
-    district: 'District 1',
-    color: '#9333EA',
-    latitude: 14.638,
-    longitude: 120.978,
-    radius: 400,
-    status: 'Controlled',
-    casesCount: 2,
-    description: '2 active vector control & spray monitoring dots'
-  },
-] as const;
+interface RiskArea {
+  id: string;
+  name: string;
+  barangay: string;
+  district: string;
+  color: string;
+  latitude: number;
+  longitude: number;
+  radius: number;
+  status: string;
+  casesCount: number;
+  description: string;
+}
 
-function getLeafletMapHtml(userLocation: Location.LocationObject | null, isDarkMode: boolean): string {
+function coordsForBarangay(barangay: string): { latitude: number; longitude: number } {
+  let hash = 0;
+  for (let i = 0; i < barangay.length; i++) {
+    hash = (hash * 31 + barangay.charCodeAt(i)) % 10000;
+  }
+  const latOffset = ((hash % 100) / 100 - 0.5) * 0.04;
+  const lngOffset = (((Math.floor(hash / 100)) % 100) / 100 - 0.5) * 0.04;
+  return {
+    latitude: CALOOCAN_CENTER.latitude + latOffset,
+    longitude: CALOOCAN_CENTER.longitude + lngOffset,
+  };
+}
+
+function mapSummaryToRiskArea(item: PublicSurveillanceSummaryItem): RiskArea {
+  const color =
+    item.risk === 'High' ? '#DC2626' : item.risk === 'Moderate' ? '#F97316' : '#EAB308';
+  const { latitude, longitude } = coordsForBarangay(item.barangay);
+  return {
+    id: item.id,
+    name: `${item.disease} Risk`,
+    barangay: item.barangay,
+    district: 'Caloocan City',
+    color,
+    latitude,
+    longitude,
+    radius: Math.min(500, 240 + item.cases * 20),
+    status: item.status,
+    casesCount: item.cases,
+    description: `${item.cases} anonymized surveillance report${item.cases === 1 ? '' : 's'} in ${item.barangay}`,
+  };
+}
+
+function getLeafletMapHtml(
+  riskAreas: RiskArea[],
+  userLocation: Location.LocationObject | null,
+  isDarkMode: boolean
+): string {
   const bounds = JSON.stringify(CALOOCAN_BOUNDS);
-  const risks = JSON.stringify(RISK_AREAS).replace(/</g, '\\u003c');
+  const risks = JSON.stringify(riskAreas).replace(/</g, '\\u003c');
   const tileUrl = isDarkMode
     ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
     : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -194,6 +193,7 @@ export function TrackerScreen() {
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [riskAreas, setRiskAreas] = useState<RiskArea[]>([]);
 
   const requestLocation = async () => {
     setIsLoading(true);
@@ -216,9 +216,23 @@ export function TrackerScreen() {
 
   useEffect(() => {
     requestLocation();
+    let cancelled = false;
+    void fetchPublicHealthData()
+      .then((data) => {
+        if (!cancelled) {
+          setRiskAreas(data.surveillance_summary.map(mapSummaryToRiskArea));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const mapHtml = useMemo(() => getLeafletMapHtml(location, isDarkMode), [isDarkMode, location]);
+  const mapHtml = useMemo(
+    () => getLeafletMapHtml(riskAreas, location, isDarkMode),
+    [riskAreas, isDarkMode, location]
+  );
 
   return (
     <View style={[styles.container, isDarkMode && styles.containerDark]}>
@@ -269,14 +283,20 @@ export function TrackerScreen() {
           >
             <Text style={[styles.legendTitle, isDarkMode && styles.textLight]}>Surveillance Case Dots</Text>
             <View style={styles.legendGrid}>
-              {RISK_AREAS.map((risk) => (
-                <View key={risk.id} style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: risk.color }]} />
-                  <Text style={[styles.legendText, isDarkMode && styles.textMuted]}>
-                    {risk.name} ({risk.casesCount} dots)
-                  </Text>
-                </View>
-              ))}
+              {riskAreas.length === 0 ? (
+                <Text style={[styles.legendText, isDarkMode && styles.textMuted]}>
+                  No active surveillance clusters reported.
+                </Text>
+              ) : (
+                riskAreas.map((risk) => (
+                  <View key={risk.id} style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: risk.color }]} />
+                    <Text style={[styles.legendText, isDarkMode && styles.textMuted]}>
+                      {risk.name} ({risk.casesCount} dots)
+                    </Text>
+                  </View>
+                ))
+              )}
             </View>
           </BlurView>
         </View>
@@ -295,30 +315,43 @@ export function TrackerScreen() {
         </View>
 
         <View style={styles.riskGrid}>
-          {RISK_AREAS.map((risk) => (
-            <View key={risk.id} style={[styles.riskCard, isDarkMode && styles.riskCardDark]}>
-              <View style={[styles.circleBadgeWrapper, { backgroundColor: risk.color + '1F' }]}>
-                <View style={[styles.circleBadgeInner, { backgroundColor: risk.color }]} />
-              </View>
+          {riskAreas.length === 0 ? (
+            <View style={[styles.riskCard, isDarkMode && styles.riskCardDark]}>
               <View style={styles.riskInfo}>
-                <View style={styles.riskHeaderRow}>
-                  <Text style={[styles.riskName, isDarkMode && styles.textLight]}>{risk.name}</Text>
-                  <View style={[styles.barangayTag, isDarkMode && styles.barangayTagDark]}>
-                    <Text style={styles.barangayTagText}>{risk.barangay} • {risk.district}</Text>
-                  </View>
-                </View>
-                <Text style={[styles.riskDetail, isDarkMode && styles.textMuted]}>{risk.description}</Text>
-              </View>
-              <View style={styles.badgeColumn}>
-                <View style={[styles.radiusBadge, isDarkMode && styles.radiusBadgeDark]}>
-                  <Text style={[styles.radiusText, { color: risk.color }]}>{risk.status}</Text>
-                </View>
-                <View style={[styles.casesCountBadge, { backgroundColor: risk.color + '1F', borderColor: risk.color + '4D' }]}>
-                  <Text style={[styles.casesCountText, { color: risk.color }]}>{risk.casesCount} Case Dots</Text>
-                </View>
+                <Text style={[styles.riskName, isDarkMode && styles.textLight]}>
+                  No Active Surveillance Clusters
+                </Text>
+                <Text style={[styles.riskDetail, isDarkMode && styles.textMuted]}>
+                  Live anonymized barangay disease alerts from Caloocan City Health Office will appear here automatically.
+                </Text>
               </View>
             </View>
-          ))}
+          ) : (
+            riskAreas.map((risk) => (
+              <View key={risk.id} style={[styles.riskCard, isDarkMode && styles.riskCardDark]}>
+                <View style={[styles.circleBadgeWrapper, { backgroundColor: risk.color + '1F' }]}>
+                  <View style={[styles.circleBadgeInner, { backgroundColor: risk.color }]} />
+                </View>
+                <View style={styles.riskInfo}>
+                  <View style={styles.riskHeaderRow}>
+                    <Text style={[styles.riskName, isDarkMode && styles.textLight]}>{risk.name}</Text>
+                    <View style={[styles.barangayTag, isDarkMode && styles.barangayTagDark]}>
+                      <Text style={styles.barangayTagText}>{risk.barangay} • {risk.district}</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.riskDetail, isDarkMode && styles.textMuted]}>{risk.description}</Text>
+                </View>
+                <View style={styles.badgeColumn}>
+                  <View style={[styles.radiusBadge, isDarkMode && styles.radiusBadgeDark]}>
+                    <Text style={[styles.radiusText, { color: risk.color }]}>{risk.status}</Text>
+                  </View>
+                  <View style={[styles.casesCountBadge, { backgroundColor: risk.color + '1F', borderColor: risk.color + '4D' }]}>
+                    <Text style={[styles.casesCountText, { color: risk.color }]}>{risk.casesCount} Case Dots</Text>
+                  </View>
+                </View>
+              </View>
+            ))
+          )}
         </View>
       </ScrollView>
     </View>

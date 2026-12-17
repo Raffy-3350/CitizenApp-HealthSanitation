@@ -53,8 +53,15 @@ export interface OwnedHealthRecordsBundle {
   reports: any[];
 }
 
+export interface PublicHealthDataBundle {
+  employees: any[];
+  surveillanceCases: any[];
+  announcements: any[];
+}
+
 export interface CitizenHealthRepository {
   listOwnedRecords(citizenUserId: number): Promise<OwnedHealthRecordsBundle>;
+  listPublicData?(): Promise<PublicHealthDataBundle>;
   findOrCreatePatient(citizen: VerifiedCitizenIdentity): Promise<number>;
   findDefaultActiveEmployeeId(): Promise<number | null>;
   createAppointment(row: Record<string, any>): Promise<any>;
@@ -619,6 +626,114 @@ function normalizeTime(value?: string): string {
   return '09:00:00';
 }
 
+async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Response> {
+  const bundle: PublicHealthDataBundle = deps.repo.listPublicData
+    ? await deps.repo.listPublicData()
+    : { employees: [], surveillanceCases: [], announcements: [] };
+
+  const doctors = (bundle.employees || [])
+    .filter((e) => e && (e.first_name || e.last_name || e.name))
+    .map((e) => {
+      const title = String(e.title || '').trim();
+      const full =
+        [e.first_name, e.last_name].filter(Boolean).join(' ').trim() ||
+        String(e.name || '').trim();
+      const displayName = title && !full.toLowerCase().startsWith(title.toLowerCase())
+        ? `${title} ${full}`.trim()
+        : full;
+      return {
+        id: Number(e.id || 0),
+        name: displayName,
+        department: String(e.department || e.role || 'Health Center Services').trim(),
+      };
+    })
+    .filter((d) => d.id > 0 && d.name.length > 0);
+
+  const healthCenterSet = new Set<string>(['Caloocan City Main Health Center']);
+  for (const d of doctors) {
+    if (d.department && /center|clinic|hospital|unit/i.test(d.department)) {
+      healthCenterSet.add(d.department);
+    }
+  }
+
+  const groupMap = new Map<
+    string,
+    { disease: string; barangay: string; cases: number; maxSeverity: number; activeStatuses: Set<string> }
+  >();
+  const severityRank = (raw?: string): number => {
+    const s = String(raw || '').toLowerCase();
+    if (s === 'critical' || s === 'high' || s === 'severe') return 3;
+    if (s === 'moderate' || s === 'medium') return 2;
+    return 1;
+  };
+
+  for (const row of bundle.surveillanceCases || []) {
+    const disease = String(row?.disease || '').trim();
+    const barangay = String(row?.barangay || 'Caloocan City').trim();
+    if (!disease) continue;
+    const key = `${disease.toLowerCase()}::${barangay.toLowerCase()}`;
+    const existing = groupMap.get(key);
+    const rank = severityRank(row?.severity);
+    const status = String(row?.status || 'Monitored').trim();
+    if (existing) {
+      existing.cases += 1;
+      existing.maxSeverity = Math.max(existing.maxSeverity, rank);
+      existing.activeStatuses.add(status);
+    } else {
+      groupMap.set(key, {
+        disease,
+        barangay,
+        cases: 1,
+        maxSeverity: rank,
+        activeStatuses: new Set([status]),
+      });
+    }
+  }
+
+  const surveillance_summary = Array.from(groupMap.entries())
+    .map(([key, g]) => {
+      const risk: 'High' | 'Moderate' | 'Low' =
+        g.maxSeverity >= 3 || g.cases >= 10
+          ? 'High'
+          : g.maxSeverity === 2 || g.cases >= 4
+            ? 'Moderate'
+            : 'Low';
+      const status =
+        risk === 'High' ? 'High Alert' : risk === 'Moderate' ? 'Moderate' : 'Monitored';
+      return {
+        id: key.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+        disease: g.disease,
+        barangay: g.barangay,
+        cases: g.cases,
+        risk,
+        status,
+      };
+    })
+    .sort((a, b) => b.cases - a.cases);
+
+  const announcements = (bundle.announcements || []).map((a) => ({
+    id: `ANN-${a.id ?? ''}`,
+    title: String(a.title || 'Health Advisory').trim(),
+    body: String(a.body || a.message || '').trim(),
+    category: /emerg|alert|outbreak|typhoon/i.test(String(a.category || ''))
+      ? 'Emergency Alert'
+      : 'Broadcast',
+    department: String(a.author || 'Caloocan City Health Office').trim(),
+    timestamp: String(a.created_at || '').slice(0, 10) || 'Recent',
+  }));
+
+  return jsonResponse(
+    {
+      status: 'success',
+      doctors,
+      health_centers: Array.from(healthCenterSet),
+      surveillance_summary,
+      announcements,
+    },
+    200
+  );
+}
+
 export async function handleCitizenHealthRequest(
   req: Request,
   deps: CitizenHealthDeps
@@ -629,6 +744,9 @@ export async function handleCitizenHealthRequest(
 
   try {
     const pathname = new URL(req.url).pathname.replace(/\/+$/, '');
+    if (req.method === 'GET' && pathname.endsWith('/public-data')) {
+      return await handlePublicDataRequest(deps);
+    }
     if (req.method === 'POST' && pathname.endsWith('/session')) {
       return await handleSessionExchange(req, deps);
     }

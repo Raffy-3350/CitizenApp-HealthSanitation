@@ -5,7 +5,7 @@ import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
 import { BlurView } from "expo-blur";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -21,17 +21,14 @@ import {
 import * as DocumentPicker from "expo-document-picker";
 import { requestFileAccessPermission, validateFileSecurity } from "@/src/utils/file-security";
 import { addHealthRecord } from "@/src/services/health-records-store";
+import { fetchPublicHealthData } from "@/src/services/supabase-health-service";
 
 interface BookAppointmentModalProps {
   visible: boolean;
   onClose: () => void;
 }
 
-const HEALTH_CENTERS = [
-  "Downtown Health Clinic",
-  "Westside Medical Center",
-  "Northgate Hospital",
-];
+const DEFAULT_HEALTH_CENTERS = ["Caloocan City Main Health Center"];
 
 const SERVICE_TYPES = [
   "General Consultation",
@@ -40,12 +37,7 @@ const SERVICE_TYPES = [
   "Vaccination",
 ];
 
-const PREFERRED_DOCTORS = [
-  "Dr. Smith",
-  "Dr. Jones",
-  "Dr. Emily Chen",
-  "No Preference",
-];
+const DEFAULT_DOCTOR_OPTIONS = ["No Preference"];
 
 function formatDateInputValue(value: Date | null): string {
   if (!value) return "";
@@ -88,6 +80,26 @@ export function BookAppointmentModal({
   const [reason, setReason] = useState("");
   const [pickerMode, setPickerMode] = useState<"date" | "time" | null>(null);
   const [appointmentError, setAppointmentError] = useState("");
+  const [healthCenterOptions, setHealthCenterOptions] = useState<string[]>(DEFAULT_HEALTH_CENTERS);
+  const [doctorOptions, setDoctorOptions] = useState<string[]>(DEFAULT_DOCTOR_OPTIONS);
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    void fetchPublicHealthData()
+      .then((data) => {
+        if (cancelled) return;
+        if (data.health_centers.length > 0) {
+          setHealthCenterOptions(data.health_centers);
+        }
+        const liveDoctors = data.doctors.map((d) => d.name).filter(Boolean);
+        setDoctorOptions([...liveDoctors, "No Preference"]);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
 
   const openPicker = (mode: "date" | "time") => {
     setAppointmentError("");
@@ -184,7 +196,7 @@ export function BookAppointmentModal({
                 Health Center <Text style={appointmentStyles.required}>*</Text>
               </Text>
               <View style={[appointmentStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker value={healthCenter} onChange={setHealthCenter} placeholder="Select a health center" options={HEALTH_CENTERS} isDarkMode={isDarkMode} />
+                <ThemedPicker value={healthCenter} onChange={setHealthCenter} placeholder="Select a health center" options={healthCenterOptions} isDarkMode={isDarkMode} />
               </View>
 
               <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
@@ -269,7 +281,7 @@ export function BookAppointmentModal({
 
               <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>Preferred Doctor (Optional)</Text>
               <View style={[appointmentStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker value={preferredDoctor} onChange={setPreferredDoctor} placeholder="Choose a doctor" options={PREFERRED_DOCTORS} isDarkMode={isDarkMode} />
+                <ThemedPicker value={preferredDoctor} onChange={setPreferredDoctor} placeholder="Choose a doctor" options={doctorOptions} isDarkMode={isDarkMode} />
               </View>
 
               <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>Reason for Visit</Text>
