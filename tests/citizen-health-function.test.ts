@@ -772,3 +772,93 @@ test('POST /records returns 429 RATE_LIMITED with Retry-After when per-citizen w
   assert.equal(body.code, 'RATE_LIMITED');
   assert.equal(calls.created.length, 2, 'third rate-limited request must not write to repository');
 });
+
+test('POST /records WASTEWATER SERVICE creates pending Order of Payment in wastewater_invoices and GET /records reflects Treasury OR#', async () => {
+  const createdInvoices: any[] = [];
+  const { deps } = createMockDeps({
+    repo: {
+      async createWastewaterInvoice(row: Record<string, any>) {
+        createdInvoices.push(row);
+        return { id: 88, ...row, created_at: '2026-12-17T04:00:00Z' };
+      },
+      async listOwnedRecords(citizenUserId: number) {
+        assert.equal(citizenUserId, 42);
+        return {
+          appointments: [],
+          permits: [],
+          serviceRequests: [
+            {
+              id: 31,
+              request_id: 'WSR-900100',
+              service_type: 'desludging',
+              address: '123 Rizal Ave',
+              preferred_date: '2026-12-20',
+              status: 'pending',
+              notes: 'Residential desludging',
+              created_at: '2026-12-17T04:00:00Z',
+            },
+          ],
+          wastewaterInvoices: [
+            {
+              id: 88,
+              invoice_id: 'INV-261217-ABCD',
+              service_request_id: 'WSR-900100',
+              service_type: 'Desludging (Residential)',
+              amount: 1200,
+              tax: 72,
+              total_amount: 1272,
+              status: 'paid',
+              or_number: 'OR-2026-00991',
+            },
+          ],
+          immunizations: [],
+          reports: [],
+        };
+      },
+    },
+  });
+
+  // 1. POST creates service_request AND pending Order of Payment (never marks paid)
+  const postRes = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-citizen-token': 'valid-tok' },
+      body: JSON.stringify({
+        category: 'WASTEWATER SERVICE',
+        title: 'Septic Tank Desludging (Commercial/Industrial)',
+        certificateType: 'Septic Tank Desludging (Commercial/Industrial)',
+        description: 'Commercial grease & septic desludging',
+        address: '456 Samson Rd, Caloocan',
+        certificateDate: '2026-12-22',
+      }),
+    }),
+    deps
+  );
+
+  assert.equal(postRes.status, 201);
+  assert.equal(createdInvoices.length, 1, 'must generate pending Order of Payment invoice');
+  assert.equal(createdInvoices[0].status, 'pending', 'Order of Payment must start pending (Treasury handles payment)');
+  assert.equal(createdInvoices[0].amount, 3500);
+  assert.equal(createdInvoices[0].tax, 210);
+  assert.equal(createdInvoices[0].total_amount, 3710);
+  assert.ok(createdInvoices[0].due_date, 'must include 14-day due_date like Capstone ServiceRequestController');
+  assert.match(String(createdInvoices[0].service_request_id), /^WSR-/);
+
+  const postBody = await postRes.json();
+  assert.equal(postBody.record.fee, '₱3,710.00');
+
+  // 2. GET merges wastewater_invoices so citizen sees real assessed fee + Treasury OR#
+  const getRes = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+      method: 'GET',
+      headers: { 'x-citizen-token': 'valid-tok' },
+    }),
+    deps
+  );
+
+  assert.equal(getRes.status, 200);
+  const getBody = await getRes.json();
+  assert.equal(getBody.records.length, 1);
+  assert.equal(getBody.records[0].fee, '₱1,272.00');
+  assert.match(getBody.records[0].certificateHint, /OR-2026-00991/);
+});

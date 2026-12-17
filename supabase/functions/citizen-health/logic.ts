@@ -50,6 +50,7 @@ export interface OwnedHealthRecordsBundle {
   appointments: any[];
   permits: any[];
   serviceRequests: any[];
+  wastewaterInvoices?: any[];
   immunizations: any[];
   reports: any[];
 }
@@ -80,6 +81,7 @@ export interface CitizenHealthRepository {
   createAppointment(row: Record<string, any>): Promise<any>;
   createPermit(row: Record<string, any>): Promise<any>;
   createServiceRequest(row: Record<string, any>): Promise<any>;
+  createWastewaterInvoice?(row: Record<string, any>): Promise<any>;
   createFiledReport(row: Record<string, any>): Promise<any>;
 }
 
@@ -247,30 +249,95 @@ function mapPermitRow(row: any): NormalizedHealthTransaction {
   };
 }
 
-function mapServiceRequestRow(row: any): NormalizedHealthTransaction {
+function resolveWastewaterFee(serviceType: string): {
+  category: string;
+  baseFee: number;
+  tax: number;
+  total: number;
+} {
+  const st = String(serviceType || '').trim().toLowerCase();
+  const table: Array<[string, number]> = [
+    ['Septic Tank Desludging (Residential)', 1500],
+    ['Septic Tank Desludging (Commercial/Industrial)', 3500],
+    ['Septic Tank Compliance Inspection', 800],
+    ['Wastewater / Grease Trap Inspection', 800],
+    ['Residential', 1500],
+    ['Commercial', 3500],
+    ['Industrial', 6000],
+    ['Institutional (Public/LGU)', 0],
+    ['LGU Public Facility Desludging', 0],
+  ];
+  for (const [category, base] of table) {
+    if (category.toLowerCase() === st) {
+      const tax = Math.round(base * 6) / 100;
+      return { category, baseFee: base, tax, total: Math.round((base + tax) * 100) / 100 };
+    }
+  }
+  if (st.includes('industrial') && !st.includes('commercial')) {
+    return { category: 'Industrial', baseFee: 6000, tax: 360, total: 6360 };
+  }
+  if (st.includes('commercial')) {
+    return {
+      category: 'Septic Tank Desludging (Commercial/Industrial)',
+      baseFee: 3500,
+      tax: 210,
+      total: 3710,
+    };
+  }
+  if (st.includes('institutional') || st.includes('public') || st.includes('lgu')) {
+    return { category: 'LGU Public Facility Desludging', baseFee: 0, tax: 0, total: 0 };
+  }
+  if (st.includes('grease')) {
+    return { category: 'Wastewater / Grease Trap Inspection', baseFee: 800, tax: 48, total: 848 };
+  }
+  if (st.includes('inspection')) {
+    return { category: 'Septic Tank Compliance Inspection', baseFee: 800, tax: 48, total: 848 };
+  }
+  return { category: 'Septic Tank Desludging (Residential)', baseFee: 1500, tax: 90, total: 1590 };
+}
+
+function mapServiceRequestRow(row: any, invoice?: any): NormalizedHealthTransaction {
   const id = String(row.request_id || `WSR-${row.id}`);
   const { status, statusColor } = mapStatusDisplay(row.status);
-  const serviceLabel = row.service_type
-    ? `${String(row.service_type).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())} Service`
-    : 'Wastewater Service';
+  const serviceLabel =
+    invoice?.service_type ||
+    (row.service_type
+      ? `${String(row.service_type).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())} Service`
+      : 'Wastewater Service');
+  const feeDisplay =
+    invoice && invoice.total_amount !== undefined && invoice.total_amount !== null
+      ? formatPeso(invoice.total_amount)
+      : formatPeso(resolveWastewaterFee(String(serviceLabel)).total);
+
+  let certificateHint = `Order of Payment (${id}) — Pay at City Treasury (revenue.civentral.tech) or City Hall Cashier`;
+  if (invoice) {
+    const invRef = invoice.invoice_id || id;
+    if (String(invoice.status || '').toLowerCase() === 'paid') {
+      const orText = invoice.or_number ? ` • OR# ${invoice.or_number}` : '';
+      certificateHint = `Paid via City Treasury (${invRef}${orText}) — Present QR code to sanitation crew`;
+    } else {
+      certificateHint = `Order of Payment ${invRef} (${feeDisplay}) — Pay at City Treasury (revenue.civentral.tech) or Cashier`;
+    }
+  }
+
   return {
     id,
     category: 'WASTEWATER SERVICE',
-    title: serviceLabel,
+    title: String(serviceLabel),
     status,
     statusColor,
     qrId: `QR-${id}`,
     description: row.notes || 'Wastewater & sanitation service request',
     address: row.address || row.barangay || 'Caloocan City',
-    fee: '₱0.00',
+    fee: feeDisplay,
     color: '#8B5CF6',
     icon: 'water-outline',
-    actionLabel: 'View Service Receipt',
-    certificateTitle: 'Wastewater Service Receipt',
-    certificateLabel: 'CALOOCAN SANITATION SERVICE RECORD',
-    certificateSubject: serviceLabel,
-    certificateType: row.service_type || 'Wastewater Service',
-    certificateHint: 'Present this QR code to the sanitation service team for verification',
+    actionLabel: 'View Order of Payment & QR',
+    certificateTitle: 'Wastewater Order of Payment',
+    certificateLabel: 'CALOOCAN WASTEWATER ORDER OF PAYMENT',
+    certificateSubject: String(serviceLabel),
+    certificateType: String(serviceLabel),
+    certificateHint,
     certificateStatusLabel: 'Service Status',
     certificateDateLabel: 'Preferred Date',
     certificateDate: row.preferred_date || normalizeDate(row.created_at),
@@ -1052,10 +1119,19 @@ export async function handleCitizenHealthRequest(
 
     if (req.method === 'GET') {
       const bundle = await deps.repo.listOwnedRecords(citizen.citizen_user_id);
+      const invoiceByRequestId = new Map<string, any>();
+      for (const inv of bundle.wastewaterInvoices || []) {
+        const reqKey = String(inv?.service_request_id || '').trim();
+        if (reqKey && !invoiceByRequestId.has(reqKey)) {
+          invoiceByRequestId.set(reqKey, inv);
+        }
+      }
       const records: NormalizedHealthTransaction[] = [
         ...bundle.appointments.map(mapAppointmentRow),
         ...bundle.permits.map(mapPermitRow),
-        ...bundle.serviceRequests.map(mapServiceRequestRow),
+        ...bundle.serviceRequests.map((sr) =>
+          mapServiceRequestRow(sr, invoiceByRequestId.get(String(sr.request_id || '')))
+        ),
         ...bundle.immunizations.map(mapImmunizationRow),
         ...bundle.reports.map(mapReportRow),
       ].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -1148,19 +1224,57 @@ export async function handleCitizenHealthRequest(
       }
 
       if (category === 'WASTEWATER SERVICE') {
+        const requestCode = makeCode('WSR');
+        const rawCategory = String(body.certificateType || title || 'Desludging (Residential)');
+        const feeInfo = resolveWastewaterFee(rawCategory);
         const created = await deps.repo.createServiceRequest({
-          request_id: makeCode('WSR'),
+          request_id: requestCode,
           citizen_user_id: citizen.citizen_user_id,
           owner_name: citizen.full_name,
           address,
           barangay: citizen.barangay,
-          service_type: mapServiceTypeToDb(body.certificateType || title),
+          service_type: mapServiceTypeToDb(rawCategory),
           preferred_date: normalizeDate(body.certificateDate),
           status: 'pending',
           priority: 'medium',
           notes: description || title,
         });
-        return jsonResponse({ status: 'success', record: mapServiceRequestRow(created) }, 201);
+
+        let createdInvoice: any = null;
+        if (deps.repo.createWastewaterInvoice) {
+          const todayIso = new Date().toISOString().slice(0, 10);
+          const dueIso = new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 10);
+          createdInvoice = await deps.repo
+            .createWastewaterInvoice({
+              invoice_id: makeCode('INV'),
+              service_request_id: String(created?.request_id || requestCode),
+              client_name: citizen.full_name,
+              service_type: feeInfo.category,
+              amount: feeInfo.baseFee,
+              tax: feeInfo.tax,
+              total_amount: feeInfo.total,
+              due_date: dueIso,
+              status: 'pending',
+              invoice_date: todayIso,
+            })
+            .catch(() => null);
+        }
+
+        return jsonResponse(
+          {
+            status: 'success',
+            record: mapServiceRequestRow(
+              created,
+              createdInvoice || {
+                invoice_id: requestCode,
+                service_type: feeInfo.category,
+                total_amount: feeInfo.total,
+                status: 'pending',
+              }
+            ),
+          },
+          201
+        );
       }
 
       if (category === 'FILED REPORT') {

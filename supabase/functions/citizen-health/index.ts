@@ -84,7 +84,22 @@ function createSupabaseRestRepo(
         }
       }
 
-      return { appointments, permits, serviceRequests, immunizations, reports };
+      let wastewaterInvoices: any[] = [];
+      if (serviceRequests.length > 0) {
+        const reqIds = serviceRequests
+          .map((sr: any) => sr.request_id)
+          .filter(Boolean)
+          .map((code: string) => encodeURIComponent(code))
+          .join(',');
+        if (reqIds) {
+          wastewaterInvoices = await selectRows(
+            'wastewater_invoices',
+            `service_request_id=in.(${reqIds})&order=created_at.desc`
+          ).catch(() => []);
+        }
+      }
+
+      return { appointments, permits, serviceRequests, wastewaterInvoices, immunizations, reports };
     },
 
     async listOwnedWellness(citizenUserId: number) {
@@ -223,6 +238,7 @@ function createSupabaseRestRepo(
       });
     },
     createServiceRequest: (row) => insertRow('service_requests', row),
+    createWastewaterInvoice: (row) => insertRow('wastewater_invoices', row),
     createFiledReport: (row) => insertRow('surveillance_cases', row),
   };
 }

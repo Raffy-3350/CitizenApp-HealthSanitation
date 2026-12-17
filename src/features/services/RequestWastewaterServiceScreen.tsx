@@ -1,6 +1,11 @@
 import { ThemedPicker } from '@/src/components/common/ThemedPicker';
 import { addHealthRecord } from '@/src/services/health-records-store';
 import { useTheme } from '@/src/context/ThemeContext';
+import {
+  calculateWastewaterFee,
+  CITIZEN_WASTEWATER_SERVICES,
+  formatPhpAmount,
+} from '@/src/utils/wastewater-fees';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { BlurView } from 'expo-blur';
@@ -25,8 +30,8 @@ export interface RequestWastewaterServiceScreenProps {
 
 type PickerMode = 'maintenanceDate' | 'scheduleDate' | 'scheduleTime';
 
-const SERVICE_TYPES = ['Septic Tank Desludging', 'Grease Trap Cleaning'];
-const TANK_SIZES = ['1,000L', '2,000L'];
+const SERVICE_TYPES = CITIZEN_WASTEWATER_SERVICES.map((item) => item.category);
+const TANK_SIZES = ['1,000L', '2,000L', '3,000L+ (Commercial)'];
 
 function formatDate(value: Date | null): string {
   return value ? value.toLocaleDateString() : '';
@@ -88,22 +93,25 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
     if (pickerMode === 'scheduleTime') setScheduleTime(value);
   };
 
+  const feeBreakdown = calculateWastewaterFee(serviceType || 'Desludging (Residential)');
+
   const handleSubmit = async () => {
     if (isSubmitting) return;
     const d = scheduleDate || new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const localDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const chosenService = serviceType || feeBreakdown.category;
 
     setIsSubmitting(true);
     try {
       await addHealthRecord({
         category: 'WASTEWATER SERVICE',
-        title: serviceType || 'Wastewater Service Request',
-        description: `Tank size: ${tankSize || 'Standard'} — scheduled wastewater assistance`,
+        title: chosenService,
+        description: `Tank size: ${tankSize || 'Standard'} — Order of Payment generated (${formatPhpAmount(feeBreakdown.total)} incl. 6% tax). Pay at City Treasury.`,
         address: locationAddress.trim() || 'Caloocan City',
-        fee: '₱1,200.00',
-        certificateSubject: serviceType || 'Wastewater Service',
-        certificateType: serviceType || 'desludging',
+        fee: formatPhpAmount(feeBreakdown.total),
+        certificateSubject: chosenService,
+        certificateType: chosenService,
         certificateDate: localDate,
       });
       onClose?.();
@@ -205,11 +213,39 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
               />
             ) : null}
 
-            <Text style={[styles.costLabel, isDarkMode && { color: '#F8FAFC' }]}>Estimated Cost</Text>
-            <Text style={styles.costValue}>₱1,200.00</Text>
+            <View
+              style={[
+                {
+                  backgroundColor: isDarkMode ? '#152238' : '#F8FAFC',
+                  borderColor: isDarkMode ? '#3A506B' : '#CBD5E1',
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  padding: 14,
+                  marginTop: 14,
+                  marginBottom: 14,
+                  gap: 4,
+                },
+              ]}
+            >
+              <Text style={[styles.costLabel, { marginTop: 0 }, isDarkMode && { color: '#F8FAFC' }]}>
+                Municipal Fee Schedule &amp; Order of Payment
+              </Text>
+              <Text style={{ fontSize: 12, color: isDarkMode ? '#CBD5E1' : '#475569' }}>
+                Base Fee ({feeBreakdown.category}): {formatPhpAmount(feeBreakdown.baseFee)}
+              </Text>
+              <Text style={{ fontSize: 12, color: isDarkMode ? '#CBD5E1' : '#475569' }}>
+                Municipal Tax (6%): {formatPhpAmount(feeBreakdown.tax)}
+              </Text>
+              <Text style={[styles.costValue, { marginTop: 4 }]}>
+                Total: {formatPhpAmount(feeBreakdown.total)}
+              </Text>
+              <Text style={{ fontSize: 11, color: isDarkMode ? '#94A3B8' : '#64748B', lineHeight: 16, marginTop: 4 }}>
+                Order of Payment only — we do not process payments in this app. After submitting, settle your WSR / INV reference via Caloocan City Treasury (revenue.civentral.tech) or City Hall Cashier.
+              </Text>
+            </View>
 
             <TouchableOpacity style={styles.submitButton} onPress={handleSubmit} activeOpacity={0.85}>
-              <Text style={styles.submitButtonText}>REQUEST SERVICE</Text>
+              <Text style={styles.submitButtonText}>GENERATE ORDER OF PAYMENT</Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
