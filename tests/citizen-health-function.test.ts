@@ -641,3 +641,54 @@ test('GET /public-data matches Capstone 180-day window, uses barangays lat/lng c
   assert.equal(brgy171.latitude, 14.7497);
   assert.equal(brgy171.longitude, 121.0372);
 });
+
+test('GET /public-data uses canonical 193 Caloocan barangay centroids when barangays table is empty and merges anonymized consultation cases', async () => {
+  const recentDate = new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10);
+
+  const { deps } = createMockDeps({
+    repo: {
+      async listPublicData() {
+        return {
+          employees: [],
+          announcements: [],
+          barangays: [],
+          surveillanceCases: [
+            { disease: 'Dengue Fever', barangay: 'Barangay 1', status: 'Confirmed', severity: 'High', onset_date: recentDate },
+            { disease: 'Dengue Fever', barangay: 'Unknown Out-of-City Town', status: 'Confirmed', severity: 'High', onset_date: recentDate },
+          ],
+          consultations: [
+            { diagnosis: 'Acute Influenza (ILI)', symptoms: 'fever cough', date: recentDate, patient_id: 50 },
+            { diagnosis: 'Routine Checkup', symptoms: 'none', date: recentDate, patient_id: 50 },
+          ],
+          patientBarangays: [
+            { id: 50, barangay: 'Barangay 82' },
+          ],
+        };
+      },
+    },
+  });
+
+  const res = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/public-data', { method: 'GET' }),
+    deps
+  );
+
+  assert.equal(res.status, 200);
+  const body = await res.json();
+
+  // San Jose is unmapped (not one of Caloocan's 193 barangays) -> excluded
+  // Routine Checkup is not a communicable disease -> excluded
+  // Barangay 1 (Dengue Fever) + Barangay 82 (Influenza from consultation) -> 2 clusters
+  assert.equal(body.surveillance_summary.length, 2);
+
+  const brgy1 = body.surveillance_summary.find((s: any) => s.barangay === 'Barangay 1');
+  assert.ok(brgy1);
+  assert.equal(brgy1.latitude, 14.6589);
+  assert.equal(brgy1.longitude, 120.9732);
+
+  const brgy82 = body.surveillance_summary.find((s: any) => s.barangay === 'Barangay 82');
+  assert.ok(brgy82, 'must include anonymized Influenza consultation mapped to Barangay 82');
+  assert.equal(brgy82.disease, 'Influenza');
+  assert.equal(brgy82.latitude, 14.6615);
+  assert.equal(brgy82.longitude, 120.9798);
+});

@@ -1,3 +1,4 @@
+import { CALOOCAN_BARANGAYS } from './caloocan-barangays.ts';
 import { signCitizenHealthToken, verifyCitizenHealthToken } from './token.ts';
 
 export type HealthCategory =
@@ -58,6 +59,8 @@ export interface PublicHealthDataBundle {
   surveillanceCases: any[];
   announcements: any[];
   barangays?: any[];
+  consultations?: any[];
+  patientBarangays?: any[];
 }
 
 export interface CitizenHealthRepository {
@@ -658,7 +661,10 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
   }
 
   const cutoffMs = Date.now() - 180 * 86400_000;
-  const barangayRows = Array.isArray(bundle.barangays) ? bundle.barangays : [];
+  const barangayRows =
+    Array.isArray(bundle.barangays) && bundle.barangays.length > 0
+      ? bundle.barangays
+      : CALOOCAN_BARANGAYS;
   const hasBarangayTable = barangayRows.length > 0;
   const barangayByNo = new Map<number, { name: string; lat: number; lng: number; landmark: string }>();
   for (const b of barangayRows) {
@@ -673,6 +679,30 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
         landmark: String(b.landmark || '').trim().toLowerCase(),
       });
     }
+  }
+
+  const DISEASE_KEYWORDS: Record<string, string[]> = {
+    'Dengue': ['dengue', 'dhf', 'denv', 'breakbone', 'dengue fever', 'severe dengue', 'dengue with warning'],
+    'Influenza': ['influenza', 'flu', 'acute respiratory infection', 'ari', 'ili', 'pneumonia', 'bronchitis'],
+    'Leptospirosis': ['leptospirosis', 'lepto', 'weil', 'rat urine', 'flood contact fever'],
+    'Measles': ['measles', 'tigdas', 'rubeola', 'rubella', 'german measles'],
+    'Acute Gastroenteritis': ['gastroenteritis', 'age', 'acute watery diarrhea', 'severe diarrhea', 'cholera', 'typhoid', 'food poisoning', 'diarrhea'],
+    'Tuberculosis': ['tuberculosis', 'ptb', 'pulmonary tuberculosis', 'koch', 'tb active'],
+    'Covid-19': ['covid', 'covid-19', 'sars-cov-2', 'coronavirus'],
+  };
+
+  function classifyConsultationDisease(diagnosis?: string, symptoms?: string): string | null {
+    const text = `${diagnosis || ''} ${symptoms || ''}`.toLowerCase().trim();
+    if (!text) return null;
+    for (const [label, keywords] of Object.entries(DISEASE_KEYWORDS)) {
+      for (const kw of keywords) {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`\\b${escaped}\\b`, 'i').test(text)) {
+          return label;
+        }
+      }
+    }
+    return null;
   }
 
   function resolveBarangayCentroid(rawBrgy: string): { name: string; lat?: number; lng?: number } | null {
@@ -699,6 +729,48 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
     return null;
   }
 
+  const patientBarangayMap = new Map<number, string>();
+  for (const p of bundle.patientBarangays || []) {
+    const pid = Number(p?.id || 0);
+    if (pid > 0 && p?.barangay) {
+      patientBarangayMap.set(pid, String(p.barangay));
+    }
+  }
+
+  const unifiedRows: Array<{
+    disease: string;
+    barangay: string;
+    severity?: string;
+    status?: string;
+    rawDate?: string;
+  }> = [];
+
+  for (const row of bundle.surveillanceCases || []) {
+    const disease = String(row?.disease || '').trim();
+    if (!disease) continue;
+    unifiedRows.push({
+      disease,
+      barangay: String(row?.barangay || ''),
+      severity: row?.severity,
+      status: row?.status,
+      rawDate: row?.onset_date || row?.created_at,
+    });
+  }
+
+  for (const c of bundle.consultations || []) {
+    const disease = classifyConsultationDisease(c?.diagnosis, c?.symptoms);
+    if (!disease) continue;
+    const pid = Number(c?.patient_id || 0);
+    const barangay = patientBarangayMap.get(pid) || String(c?.barangay || '');
+    unifiedRows.push({
+      disease,
+      barangay,
+      severity: 'Moderate',
+      status: 'Confirmed',
+      rawDate: c?.date || c?.created_at,
+    });
+  }
+
   const groupMap = new Map<
     string,
     {
@@ -718,34 +790,30 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
     return 1;
   };
 
-  for (const row of bundle.surveillanceCases || []) {
-    const disease = String(row?.disease || '').trim();
-    if (!disease) continue;
-
+  for (const row of unifiedRows) {
     // Match Capstone's 180-day epidemiological window when date is present
-    const rawDate = row?.onset_date || row?.created_at;
-    if (rawDate) {
-      const parsedMs = Date.parse(String(rawDate));
+    if (row.rawDate) {
+      const parsedMs = Date.parse(String(row.rawDate));
       if (Number.isFinite(parsedMs) && parsedMs < cutoffMs) {
         continue;
       }
     }
 
-    const resolved = resolveBarangayCentroid(String(row?.barangay || ''));
+    const resolved = resolveBarangayCentroid(row.barangay);
     if (!resolved) continue;
 
     const barangay = resolved.name;
-    const key = `${disease.toLowerCase()}::${barangay.toLowerCase()}`;
+    const key = `${row.disease.toLowerCase()}::${barangay.toLowerCase()}`;
     const existing = groupMap.get(key);
-    const rank = severityRank(row?.severity);
-    const status = String(row?.status || 'Monitored').trim();
+    const rank = severityRank(row.severity);
+    const status = String(row.status || 'Monitored').trim();
     if (existing) {
       existing.cases += 1;
       existing.maxSeverity = Math.max(existing.maxSeverity, rank);
       existing.activeStatuses.add(status);
     } else {
       groupMap.set(key, {
-        disease,
+        disease: row.disease,
         barangay,
         latitude: resolved.lat,
         longitude: resolved.lng,

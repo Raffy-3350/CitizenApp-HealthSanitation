@@ -329,15 +329,9 @@ export function TrackerScreen() {
     return riskAreas.slice(0, 3);
   }, [location, proximity.nearbyZones, riskAreas]);
 
-  const mapZones = useMemo(() => {
-    if (!location) return riskAreas.slice(0, 3);
-    if (proximity.nearbyZones.length > 0) return proximity.nearbyZones;
-    return proximity.nearestZone ? [proximity.nearestZone] : [];
-  }, [location, proximity.nearbyZones, proximity.nearestZone, riskAreas]);
-
   const mapHtml = useMemo(
-    () => getLeafletMapHtml(mapZones, location, isDarkMode),
-    [mapZones, isDarkMode, location]
+    () => getLeafletMapHtml(riskAreas, location, isDarkMode),
+    [riskAreas, isDarkMode, location]
   );
 
   return (
