@@ -34,6 +34,8 @@ export interface NewHealthRecordInput {
   title: string;
   description: string;
   address: string;
+  barangay?: string;
+  employeeId?: number;
   fee?: string;
   status?: string;
   certificateSubject?: string;

@@ -82,6 +82,7 @@ export function BookAppointmentModal({
   const [appointmentError, setAppointmentError] = useState("");
   const [healthCenterOptions, setHealthCenterOptions] = useState<string[]>(DEFAULT_HEALTH_CENTERS);
   const [doctorOptions, setDoctorOptions] = useState<string[]>(DEFAULT_DOCTOR_OPTIONS);
+  const [doctorDirectory, setDoctorDirectory] = useState<Array<{ id: number; name: string }>>([]);
 
   useEffect(() => {
     if (!visible) return;
@@ -92,8 +93,11 @@ export function BookAppointmentModal({
         if (data.health_centers.length > 0) {
           setHealthCenterOptions(data.health_centers);
         }
-        const liveDoctors = data.doctors.map((d) => d.name).filter(Boolean);
-        setDoctorOptions([...liveDoctors, "No Preference"]);
+        const liveEntries = data.doctors
+          .filter((d) => d.id > 0 && Boolean(d.name))
+          .map((d) => ({ id: d.id, name: d.name }));
+        setDoctorDirectory(liveEntries);
+        setDoctorOptions([...liveEntries.map((d) => d.name), "No Preference"]);
       })
       .catch(() => {});
     return () => {
@@ -137,6 +141,11 @@ export function BookAppointmentModal({
     const localDate = `${appointmentDate.getFullYear()}-${pad(appointmentDate.getMonth() + 1)}-${pad(appointmentDate.getDate())}`;
     const localTime = `${pad(appointmentTime.getHours())}:${pad(appointmentTime.getMinutes())}:00`;
 
+    const selectedDoctor =
+      preferredDoctor && preferredDoctor !== "No Preference"
+        ? doctorDirectory.find((d) => d.name === preferredDoctor)
+        : undefined;
+
     setAppointmentError("");
     setIsSubmitting(true);
     try {
@@ -145,6 +154,7 @@ export function BookAppointmentModal({
         title: serviceType,
         description: reason.trim() || `Appointment at ${healthCenter}${preferredDoctor ? ` with ${preferredDoctor}` : ""}`,
         address: healthCenter,
+        employeeId: selectedDoctor?.id,
         certificateSubject: serviceType,
         certificateType: healthCenter,
         certificateDate: localDate,
@@ -322,8 +332,6 @@ const BUSINESS_CATEGORIES = [
   "Service Business",
 ];
 
-const PAYMENT_OPTIONS = ["Cash", "G-Cash", "Credit or Debit Card", "Online Banking"];
-
 const SANITATION_REQUIREMENTS = [
   { title: "Business Registration / DTI", subtitle: "PDF or JPG format" },
   { title: "Facility Floor Plan", subtitle: "Sanitation layout plan" },
@@ -338,7 +346,6 @@ export function ApplySanitationPermitModal({
   const [businessName, setBusinessName] = useState("");
   const [businessCategory, setBusinessCategory] = useState("");
   const [businessAddress, setBusinessAddress] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("");
   const [uploadedRequirements, setUploadedRequirements] = useState<
     Record<string, { name: string; uri: string; size?: number } | null>
   >({});
@@ -397,12 +404,17 @@ export function ApplySanitationPermitModal({
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
+      const attachedNames = Object.entries(uploadedRequirements)
+        .filter(([, file]) => Boolean(file))
+        .map(([reqTitle, file]) => `${reqTitle}: ${file?.name}`)
+        .join("; ");
       await addHealthRecord({
         category: "SANITATION PERMIT",
         title: businessName.trim() || "Sanitation Permit Application",
-        description: `${businessCategory || "Business"} sanitation permit application (${paymentMethod || "Pending payment"})`,
+        description:
+          `${businessCategory || "Business"} sanitation permit application` +
+          (attachedNames ? ` (Requirements: ${attachedNames})` : ""),
         address: businessAddress.trim() || "Caloocan City",
-        fee: "₱500.00",
         certificateSubject: businessName.trim() || "Sanitation Permit",
         certificateType: businessCategory || "Sanitation Establishment",
       });
@@ -509,21 +521,12 @@ export function ApplySanitationPermitModal({
                 );
               })}
 
-              <Text style={[permitStyles.feeLabel, isDarkMode && { color: "#F8FAFC" }]}>Permit Fee</Text>
-              <Text style={permitStyles.feeValue}>₱500.00</Text>
-
-              <Text style={[permitStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
-                Payment Method <Text style={permitStyles.required}>*</Text>
+              <Text style={[permitStyles.feeLabel, isDarkMode && { color: "#F8FAFC" }]}>
+                Order of Payment (City Treasury)
               </Text>
-              <View style={[permitStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker
-                  value={paymentMethod}
-                  onChange={setPaymentMethod}
-                  placeholder="Select Payment Option"
-                  options={PAYMENT_OPTIONS}
-                  isDarkMode={isDarkMode}
-                />
-              </View>
+              <Text style={[permitStyles.requirementSubtitle, { marginBottom: 12 }, isDarkMode && { color: "#94A3B8" }]}>
+                Permit fees are assessed by the Sanitation Office after review. Once issued, settle your Order of Payment (PRM reference) at City Treasury (revenue.civentral.tech) or the City Hall Cashier — no payment is processed inside this app.
+              </Text>
 
               <TouchableOpacity
                 style={permitStyles.submitButton}

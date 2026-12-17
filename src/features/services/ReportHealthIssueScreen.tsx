@@ -3,6 +3,7 @@ import { useTheme } from '@/src/context/ThemeContext';
 import { addHealthRecord } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
+import * as Location from 'expo-location';
 import React, { useState } from 'react';
 import {
   Alert,
@@ -25,6 +26,7 @@ export interface ReportHealthIssueScreenProps {
 type UrgencyLevel = 'Normal' | 'Urgent' | 'Emergency';
 
 const ISSUE_TYPES = ['Dengue Symptoms', 'Food Poisoning', 'Sanitation Hazard'];
+const BARANGAY_OPTIONS = Array.from({ length: 188 }, (_, i) => `Barangay ${i + 1}`);
 const URGENCY_LEVELS: UrgencyLevel[] = ['Normal', 'Urgent', 'Emergency'];
 const URGENCY_DOT_COLORS: Record<UrgencyLevel, string> = {
   Normal: '#0EA5E9',
@@ -35,13 +37,48 @@ const URGENCY_DOT_COLORS: Record<UrgencyLevel, string> = {
 function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
   const { isDarkMode } = useTheme();
   const [issueType, setIssueType] = useState('');
+  const [barangay, setBarangay] = useState('');
   const [incidentLocation, setIncidentLocation] = useState('');
+  const [locatingGps, setLocatingGps] = useState(false);
   const [description, setDescription] = useState('');
   const [urgency, setUrgency] = useState<UrgencyLevel>('Normal');
   const [attachment, setAttachment] = useState<string | null>(null);
 
-  const handleUseGps = () => {
-    setIncidentLocation('Current device location');
+  const handleUseGps = async () => {
+    if (locatingGps) return;
+    setLocatingGps(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Location Permission', 'Enable location access to capture GPS coordinates.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const coordsText = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+      try {
+        const rev = await Location.reverseGeocodeAsync({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        });
+        const first = rev[0];
+        const formatted = [first?.street, first?.district || first?.subregion, first?.city]
+          .filter(Boolean)
+          .join(', ');
+        setIncidentLocation(formatted ? `${formatted} (${coordsText})` : coordsText);
+        const brgyMatch = String(first?.district || first?.name || '').match(/barangay\s*(\d+)/i);
+        if (brgyMatch?.[1]) {
+          setBarangay(`Barangay ${brgyMatch[1]}`);
+        }
+      } catch {
+        setIncidentLocation(coordsText);
+      }
+    } catch {
+      Alert.alert('Location Unavailable', 'Unable to read GPS right now. Please type the address.');
+    } finally {
+      setLocatingGps(false);
+    }
   };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,7 +91,8 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
         category: 'FILED REPORT',
         title: issueType || 'Health & Sanitation Report',
         description: description.trim() || `Priority: ${urgency} — reported to Caloocan Health & Sanitation`,
-        address: incidentLocation.trim() || 'Caloocan City',
+        address: incidentLocation.trim() || barangay || 'Caloocan City',
+        barangay: barangay || undefined,
         certificateSubject: issueType || 'Community Health Report',
         certificateType: 'Caloocan Health & Sanitation Team',
       });
@@ -102,6 +140,13 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
             </Text>
             <View style={[styles.pickerContainer, isDarkMode && { backgroundColor: '#0F172A', borderColor: '#3A506B' }]}>
               <ThemedPicker value={issueType} onChange={setIssueType} placeholder="Select Issue Category" options={ISSUE_TYPES} isDarkMode={isDarkMode} />
+            </View>
+
+            <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>
+              Barangay <Text style={styles.required}>*</Text>
+            </Text>
+            <View style={[styles.pickerContainer, isDarkMode && { backgroundColor: '#0F172A', borderColor: '#3A506B' }]}>
+              <ThemedPicker value={barangay} onChange={setBarangay} placeholder="Select Caloocan Barangay" options={BARANGAY_OPTIONS} isDarkMode={isDarkMode} />
             </View>
 
             <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>

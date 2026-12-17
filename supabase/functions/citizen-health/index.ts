@@ -65,26 +65,35 @@ function createSupabaseRestRepo(
   return {
     async listOwnedRecords(citizenUserId: number) {
       const id = encodeURIComponent(String(citizenUserId));
-      const [appointments, permits, serviceRequests, children, reports] = await Promise.all([
+      const [appointments, permits, serviceRequests, children, patients, reports] = await Promise.all([
         selectRows('appointments', `citizen_user_id=eq.${id}&order=created_at.desc`),
         selectRows('permits', `citizen_user_id=eq.${id}&order=created_at.desc`),
         selectRows('service_requests', `citizen_user_id=eq.${id}&order=created_at.desc`),
         selectRows('children', `citizen_user_id=eq.${id}&select=id`),
+        selectRows('patients', `citizen_user_id=eq.${id}&select=id`).catch(() => []),
         selectRows('surveillance_cases', `citizen_user_id=eq.${id}&order=created_at.desc`),
       ]);
 
-      let immunizations: any[] = [];
-      if (children.length > 0) {
-        const childIds = children.map((c: any) => c.id).filter(Boolean).join(',');
-        if (childIds) {
-          immunizations = await selectRows(
-            'immunizations',
-            `child_id=in.(${childIds})&order=date_administered.desc`
-          );
-        }
-      }
+      const childIds = children.map((c: any) => c.id).filter(Boolean).join(',');
+      const patientIds = patients.map((p: any) => p.id).filter(Boolean).join(',');
+      const [childImms, patientImms] = await Promise.all([
+        childIds
+          ? selectRows('immunizations', `child_id=in.(${childIds})&order=date_administered.desc`).catch(() => [])
+          : Promise.resolve([]),
+        patientIds
+          ? selectRows('immunizations', `patient_id=in.(${patientIds})&order=date_administered.desc`).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      const seenImm = new Set<string>();
+      const immunizations = [...childImms, ...patientImms].filter((r: any) => {
+        const key = String(r?.id ?? '');
+        if (!key || seenImm.has(key)) return false;
+        seenImm.add(key);
+        return true;
+      });
 
       let wastewaterInvoices: any[] = [];
+      let maintenanceRecords: any[] = [];
       if (serviceRequests.length > 0) {
         const reqIds = serviceRequests
           .map((sr: any) => sr.request_id)
@@ -92,14 +101,28 @@ function createSupabaseRestRepo(
           .map((code: string) => encodeURIComponent(code))
           .join(',');
         if (reqIds) {
-          wastewaterInvoices = await selectRows(
-            'wastewater_invoices',
-            `service_request_id=in.(${reqIds})&order=created_at.desc`
-          ).catch(() => []);
+          [wastewaterInvoices, maintenanceRecords] = await Promise.all([
+            selectRows(
+              'wastewater_invoices',
+              `service_request_id=in.(${reqIds})&order=created_at.desc`
+            ).catch(() => []),
+            selectRows(
+              'maintenance_records',
+              `service_id=in.(${reqIds})&order=scheduled_date.desc`
+            ).catch(() => []),
+          ]);
         }
       }
 
-      return { appointments, permits, serviceRequests, wastewaterInvoices, immunizations, reports };
+      return {
+        appointments,
+        permits,
+        serviceRequests,
+        wastewaterInvoices,
+        maintenanceRecords,
+        immunizations,
+        reports,
+      };
     },
 
     async listOwnedWellness(citizenUserId: number) {
@@ -161,7 +184,7 @@ function createSupabaseRestRepo(
         await Promise.all([
           selectRows(
             'employees',
-            'status=eq.Active&select=id,first_name,last_name,title,role,department&order=id.asc&limit=50'
+            'status=eq.Active&select=id,full_name,role,department&order=id.asc&limit=50'
           ).catch(() => []),
           selectRows(
             'surveillance_cases',

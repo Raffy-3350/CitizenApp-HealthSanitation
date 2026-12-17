@@ -51,6 +51,7 @@ export interface OwnedHealthRecordsBundle {
   permits: any[];
   serviceRequests: any[];
   wastewaterInvoices?: any[];
+  maintenanceRecords?: any[];
   immunizations: any[];
   reports: any[];
 }
@@ -224,6 +225,12 @@ function mapPermitRow(row: any): NormalizedHealthTransaction {
   const id = String(row.permit_id || `PRM-${row.id}`);
   const { status, statusColor } = mapStatusDisplay(row.status);
   const title = row.business_name || row.applicant || 'Sanitation Permit';
+  const feeDisplay = formatPeso(row.fee);
+  const isPaid = row.paid === true || String(row.paid).toLowerCase() === 'true';
+  const orRef = String(row.payment_reference || '').trim();
+  const certificateHint = isPaid
+    ? `Paid via City Treasury (${id}${orRef ? ` • OR# ${orRef}` : ''}) — Present QR code to City Health Inspection officers`
+    : `Order of Payment ${id} (${feeDisplay}) — Pay at City Treasury (revenue.civentral.tech) or City Hall Cashier`;
   return {
     id,
     category: 'SANITATION PERMIT',
@@ -233,15 +240,15 @@ function mapPermitRow(row: any): NormalizedHealthTransaction {
     qrId: `QR-${id}`,
     description: row.notes || `${row.business_type || 'Establishment'} sanitation permit application`,
     address: row.address || 'Caloocan City',
-    fee: formatPeso(row.fee),
+    fee: feeDisplay,
     color: '#3B82F6',
     icon: 'document-text-outline',
-    actionLabel: 'View Permit Certificate',
+    actionLabel: isPaid ? 'View Permit Certificate' : 'View Order of Payment & QR',
     certificateTitle: 'Sanitation Permit Certificate',
     certificateLabel: 'CALOOCAN CITY HEALTH OFFICE PERMIT',
     certificateSubject: title,
     certificateType: row.business_type || 'Sanitation Permit',
-    certificateHint: 'Present this QR code to City Health Inspection officers for digital verification',
+    certificateHint,
     certificateStatusLabel: 'Permit Status',
     certificateDateLabel: row.approved_date ? 'Issued Date' : 'Submitted Date',
     certificateDate: row.approved_date || normalizeDate(row.created_at),
@@ -296,9 +303,13 @@ function resolveWastewaterFee(serviceType: string): {
   return { category: 'Septic Tank Desludging (Residential)', baseFee: 1500, tax: 90, total: 1590 };
 }
 
-function mapServiceRequestRow(row: any, invoice?: any): NormalizedHealthTransaction {
+function mapServiceRequestRow(
+  row: any,
+  invoice?: any,
+  maintenance?: any
+): NormalizedHealthTransaction {
   const id = String(row.request_id || `WSR-${row.id}`);
-  const { status, statusColor } = mapStatusDisplay(row.status);
+  const { status, statusColor } = mapStatusDisplay(maintenance?.status || row.status);
   const serviceLabel =
     invoice?.service_type ||
     (row.service_type
@@ -319,6 +330,13 @@ function mapServiceRequestRow(row: any, invoice?: any): NormalizedHealthTransact
       certificateHint = `Order of Payment ${invRef} (${feeDisplay}) — Pay at City Treasury (revenue.civentral.tech) or Cashier`;
     }
   }
+  if (maintenance?.technician) {
+    certificateHint += ` • Assigned: ${maintenance.technician}`;
+  }
+
+  const dispatchDate = maintenance?.scheduled_date
+    ? `${maintenance.scheduled_date}${maintenance.scheduled_time ? ` ${String(maintenance.scheduled_time).slice(0, 5)}` : ''}`
+    : null;
 
   return {
     id,
@@ -339,8 +357,8 @@ function mapServiceRequestRow(row: any, invoice?: any): NormalizedHealthTransact
     certificateType: String(serviceLabel),
     certificateHint,
     certificateStatusLabel: 'Service Status',
-    certificateDateLabel: 'Preferred Date',
-    certificateDate: row.preferred_date || normalizeDate(row.created_at),
+    certificateDateLabel: dispatchDate ? 'Scheduled Dispatch' : 'Preferred Date',
+    certificateDate: dispatchDate || row.preferred_date || normalizeDate(row.created_at),
     createdAt: row.created_at,
   };
 }
@@ -747,10 +765,20 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
     : { employees: [], surveillanceCases: [], announcements: [] };
 
   const doctors = (bundle.employees || [])
-    .filter((e) => e && (e.first_name || e.last_name || e.name))
+    .filter((e) => {
+      if (!e || !(e.full_name || e.first_name || e.last_name || e.name)) return false;
+      const role = String(e.role || '').toLowerCase();
+      const dept = String(e.department || '').toLowerCase();
+      if (!role && !dept) return true;
+      return (
+        /medical|doctor|physician|practitioner|nurse|dentist|pediatr/.test(role) ||
+        (/health center/.test(dept) && !/admin/.test(role))
+      );
+    })
     .map((e) => {
       const title = String(e.title || '').trim();
       const full =
+        String(e.full_name || '').trim() ||
         [e.first_name, e.last_name].filter(Boolean).join(' ').trim() ||
         String(e.name || '').trim();
       const displayName = title && !full.toLowerCase().startsWith(title.toLowerCase())
@@ -1126,12 +1154,24 @@ export async function handleCitizenHealthRequest(
           invoiceByRequestId.set(reqKey, inv);
         }
       }
+      const maintenanceByServiceId = new Map<string, any>();
+      for (const m of bundle.maintenanceRecords || []) {
+        const svcKey = String(m?.service_id || '').trim();
+        if (svcKey && !maintenanceByServiceId.has(svcKey)) {
+          maintenanceByServiceId.set(svcKey, m);
+        }
+      }
       const records: NormalizedHealthTransaction[] = [
         ...bundle.appointments.map(mapAppointmentRow),
         ...bundle.permits.map(mapPermitRow),
-        ...bundle.serviceRequests.map((sr) =>
-          mapServiceRequestRow(sr, invoiceByRequestId.get(String(sr.request_id || '')))
-        ),
+        ...bundle.serviceRequests.map((sr) => {
+          const reqId = String(sr.request_id || '');
+          return mapServiceRequestRow(
+            sr,
+            invoiceByRequestId.get(reqId),
+            maintenanceByServiceId.get(reqId)
+          );
+        }),
         ...bundle.immunizations.map(mapImmunizationRow),
         ...bundle.reports.map(mapReportRow),
       ].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -1177,7 +1217,11 @@ export async function handleCitizenHealthRequest(
       }
 
       if (category === 'APPOINTMENT') {
-        const employeeId = await deps.repo.findDefaultActiveEmployeeId();
+        const requestedEmpId = Number(body.employeeId);
+        const employeeId =
+          Number.isFinite(requestedEmpId) && requestedEmpId > 0
+            ? Math.trunc(requestedEmpId)
+            : await deps.repo.findDefaultActiveEmployeeId();
         if (!employeeId) {
           return jsonResponse(
             {
@@ -1278,6 +1322,7 @@ export async function handleCitizenHealthRequest(
       }
 
       if (category === 'FILED REPORT') {
+        const explicitBarangay = String(body.barangay || '').trim();
         const created = await deps.repo.createFiledReport({
           case_code: makeCode('CASE'),
           citizen_user_id: citizen.citizen_user_id,
@@ -1286,7 +1331,7 @@ export async function handleCitizenHealthRequest(
           age: 0,
           gender: citizen.gender,
           address,
-          barangay: citizen.barangay || address || 'Caloocan City',
+          barangay: explicitBarangay || citizen.barangay || address || 'Caloocan City',
           contact_number: citizen.phone,
           symptoms: description || title,
           onset_date: normalizeDate(body.certificateDate),
