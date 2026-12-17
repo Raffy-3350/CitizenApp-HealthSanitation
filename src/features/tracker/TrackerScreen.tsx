@@ -80,7 +80,15 @@ function coordsForBarangay(barangay: string): { latitude: number; longitude: num
 function mapSummaryToRiskArea(item: PublicSurveillanceSummaryItem): RiskArea {
   const color =
     item.risk === 'High' ? '#DC2626' : item.risk === 'Moderate' ? '#F97316' : '#EAB308';
-  const { latitude, longitude } = coordsForBarangay(item.barangay);
+  const fallbackCoords = coordsForBarangay(item.barangay);
+  const latitude =
+    typeof item.latitude === 'number' && Number.isFinite(item.latitude)
+      ? item.latitude
+      : fallbackCoords.latitude;
+  const longitude =
+    typeof item.longitude === 'number' && Number.isFinite(item.longitude)
+      ? item.longitude
+      : fallbackCoords.longitude;
   return {
     id: item.id,
     name: `${item.disease} Risk`,

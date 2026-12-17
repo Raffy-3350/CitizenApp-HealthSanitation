@@ -88,21 +88,25 @@ function createSupabaseRestRepo(
     },
 
     async listPublicData() {
-      const [employees, surveillanceCases, announcements] = await Promise.all([
+      const [employees, surveillanceCases, announcements, barangays] = await Promise.all([
         selectRows(
           'employees',
           'status=eq.Active&select=id,first_name,last_name,title,role,department&order=id.asc&limit=50'
         ).catch(() => []),
         selectRows(
           'surveillance_cases',
-          'select=disease,barangay,status,severity&order=created_at.desc&limit=500'
+          'select=disease,barangay,status,severity,onset_date,created_at&order=created_at.desc&limit=500'
         ).catch(() => []),
         selectRows(
           'announcements',
           'is_active=eq.true&select=id,title,body,category,author,created_at&order=id.desc&limit=20'
         ).catch(() => []),
+        selectRows(
+          'barangays',
+          'select=barangay_no,name,lat,lng,landmark,district,region&limit=250'
+        ).catch(() => []),
       ]);
-      return { employees, surveillanceCases, announcements };
+      return { employees, surveillanceCases, announcements, barangays };
     },
 
     async findOrCreatePatient(citizen: VerifiedCitizenIdentity) {

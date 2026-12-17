@@ -145,6 +145,8 @@ export interface PublicSurveillanceSummaryItem {
   id: string;
   disease: string;
   barangay: string;
+  latitude?: number;
+  longitude?: number;
   cases: number;
   risk: 'High' | 'Moderate' | 'Low';
   status: string;

@@ -57,6 +57,7 @@ export interface PublicHealthDataBundle {
   employees: any[];
   surveillanceCases: any[];
   announcements: any[];
+  barangays?: any[];
 }
 
 export interface CitizenHealthRepository {
@@ -656,9 +657,59 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
     }
   }
 
+  const cutoffMs = Date.now() - 180 * 86400_000;
+  const barangayRows = Array.isArray(bundle.barangays) ? bundle.barangays : [];
+  const hasBarangayTable = barangayRows.length > 0;
+  const barangayByNo = new Map<number, { name: string; lat: number; lng: number; landmark: string }>();
+  for (const b of barangayRows) {
+    const no = Number(b?.barangay_no || 0);
+    const lat = Number(b?.lat);
+    const lng = Number(b?.lng);
+    if (no > 0 && Number.isFinite(lat) && Number.isFinite(lng)) {
+      barangayByNo.set(no, {
+        name: String(b.name || `Barangay ${no}`).trim(),
+        lat,
+        lng,
+        landmark: String(b.landmark || '').trim().toLowerCase(),
+      });
+    }
+  }
+
+  function resolveBarangayCentroid(rawBrgy: string): { name: string; lat?: number; lng?: number } | null {
+    const trimmed = rawBrgy.trim();
+    if (!hasBarangayTable) {
+      return { name: trimmed || 'Caloocan City' };
+    }
+    if (!trimmed) return null;
+    const digits = trimmed.replace(/\D/g, '');
+    const num = digits ? Number(digits) : 0;
+    if (num > 0 && barangayByNo.has(num)) {
+      const hit = barangayByNo.get(num)!;
+      return { name: hit.name, lat: hit.lat, lng: hit.lng };
+    }
+    const lower = trimmed.toLowerCase();
+    for (const meta of barangayByNo.values()) {
+      if (
+        meta.name.toLowerCase().includes(lower) ||
+        (meta.landmark && meta.landmark.includes(lower))
+      ) {
+        return { name: meta.name, lat: meta.lat, lng: meta.lng };
+      }
+    }
+    return null;
+  }
+
   const groupMap = new Map<
     string,
-    { disease: string; barangay: string; cases: number; maxSeverity: number; activeStatuses: Set<string> }
+    {
+      disease: string;
+      barangay: string;
+      latitude?: number;
+      longitude?: number;
+      cases: number;
+      maxSeverity: number;
+      activeStatuses: Set<string>;
+    }
   >();
   const severityRank = (raw?: string): number => {
     const s = String(raw || '').toLowerCase();
@@ -669,8 +720,21 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
 
   for (const row of bundle.surveillanceCases || []) {
     const disease = String(row?.disease || '').trim();
-    const barangay = String(row?.barangay || 'Caloocan City').trim();
     if (!disease) continue;
+
+    // Match Capstone's 180-day epidemiological window when date is present
+    const rawDate = row?.onset_date || row?.created_at;
+    if (rawDate) {
+      const parsedMs = Date.parse(String(rawDate));
+      if (Number.isFinite(parsedMs) && parsedMs < cutoffMs) {
+        continue;
+      }
+    }
+
+    const resolved = resolveBarangayCentroid(String(row?.barangay || ''));
+    if (!resolved) continue;
+
+    const barangay = resolved.name;
     const key = `${disease.toLowerCase()}::${barangay.toLowerCase()}`;
     const existing = groupMap.get(key);
     const rank = severityRank(row?.severity);
@@ -683,6 +747,8 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
       groupMap.set(key, {
         disease,
         barangay,
+        latitude: resolved.lat,
+        longitude: resolved.lng,
         cases: 1,
         maxSeverity: rank,
         activeStatuses: new Set([status]),
@@ -704,6 +770,8 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
         id: key.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
         disease: g.disease,
         barangay: g.barangay,
+        latitude: g.latitude,
+        longitude: g.longitude,
         cases: g.cases,
         risk,
         status,

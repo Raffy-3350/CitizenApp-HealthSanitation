@@ -594,3 +594,50 @@ test('GET /public-data returns active doctors, announcements, and anonymized sur
   assert.equal(body.announcements.length, 1);
   assert.equal(body.announcements[0].title, 'Free Flu Vaccination');
 });
+
+test('GET /public-data matches Capstone 180-day window, uses barangays lat/lng centroids, and skips unmapped barangays', async () => {
+  const recentDate = new Date(Date.now() - 5 * 86400_000).toISOString().slice(0, 10);
+  const oldDate = new Date(Date.now() - 250 * 86400_000).toISOString().slice(0, 10);
+
+  const { deps } = createMockDeps({
+    repo: {
+      async listPublicData() {
+        return {
+          employees: [],
+          announcements: [],
+          barangays: [
+            { barangay_no: 1, name: 'Barangay 1', lat: 14.6589, lng: 120.9732, landmark: 'Near UE Caloocan', district: 1, region: 'South Caloocan' },
+            { barangay_no: 171, name: 'Barangay 171', lat: 14.7497, lng: 121.0372, landmark: 'Bagumbong', district: 1, region: 'North Caloocan' },
+          ],
+          surveillanceCases: [
+            { disease: 'Dengue Fever', barangay: 'Barangay 1', status: 'Confirmed', severity: 'High', onset_date: recentDate },
+            { disease: 'Dengue Fever', barangay: '1', status: 'Suspected', severity: 'Moderate', onset_date: recentDate },
+            { disease: 'Dengue Fever', barangay: 'Barangay 1', status: 'Confirmed', severity: 'High', onset_date: oldDate },
+            { disease: 'Dengue Fever', barangay: 'San Jose', status: 'Confirmed', severity: 'High', onset_date: recentDate },
+            { disease: 'Rabies', barangay: 'Bagumbong', status: 'Confirmed', severity: 'Low', onset_date: recentDate },
+          ],
+        };
+      },
+    },
+  });
+
+  const res = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/public-data', { method: 'GET' }),
+    deps
+  );
+
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.surveillance_summary.length, 2, 'should exclude unmapped San Jose and >180-day old case');
+
+  const brgy1 = body.surveillance_summary.find((s: any) => s.barangay === 'Barangay 1');
+  assert.ok(brgy1);
+  assert.equal(brgy1.cases, 2, 'should merge "Barangay 1" and "1" and exclude >180-day old case');
+  assert.equal(brgy1.latitude, 14.6589);
+  assert.equal(brgy1.longitude, 120.9732);
+
+  const brgy171 = body.surveillance_summary.find((s: any) => s.barangay === 'Barangay 171');
+  assert.ok(brgy171, 'should match landmark Bagumbong to Barangay 171');
+  assert.equal(brgy171.latitude, 14.7497);
+  assert.equal(brgy171.longitude, 121.0372);
+});

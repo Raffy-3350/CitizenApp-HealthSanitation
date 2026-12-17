@@ -50,8 +50,14 @@ function mapSummaryToDiseasePin(item: PublicSurveillanceSummaryItem): DiseasePin
   for (let i = 0; i < item.barangay.length; i++) {
     hash = (hash * 31 + item.barangay.charCodeAt(i)) % 10000;
   }
-  const lat = CALOOCAN_CENTER[0] + ((hash % 100) / 100 - 0.5) * 0.04;
-  const lng = CALOOCAN_CENTER[1] + ((Math.floor(hash / 100) % 100) / 100 - 0.5) * 0.04;
+  const lat =
+    typeof item.latitude === 'number' && Number.isFinite(item.latitude)
+      ? item.latitude
+      : CALOOCAN_CENTER[0] + ((hash % 100) / 100 - 0.5) * 0.04;
+  const lng =
+    typeof item.longitude === 'number' && Number.isFinite(item.longitude)
+      ? item.longitude
+      : CALOOCAN_CENTER[1] + ((Math.floor(hash / 100) % 100) / 100 - 0.5) * 0.04;
   const color =
     item.risk === 'High' ? '#EF4444' : item.risk === 'Moderate' ? '#F97316' : '#22C55E';
   const probability = item.risk === 'High' ? 75 : item.risk === 'Moderate' ? 50 : 25;
