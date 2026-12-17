@@ -225,6 +225,102 @@ export async function exchangeCitizenHealthSession(
   return payload.health_token;
 }
 
+export interface CitizenWellnessChild {
+  id: number;
+  name: string;
+  birth_date: string;
+  gender: string;
+  vaccine_compliance: number;
+  nutrition_status: string;
+}
+
+export interface CitizenWellnessImmunization {
+  id: string;
+  vaccine_name: string;
+  dose_number: number;
+  date_administered: string;
+  next_due_date: string | null;
+  status: string;
+  health_center: string;
+  subject_name: string;
+}
+
+export interface CitizenWellnessNutrition {
+  id: string;
+  assessment_date: string;
+  weight: number;
+  height: number;
+  bmi: number | null;
+  nutrition_status: string;
+  risk_level: string;
+  assessment_type: string;
+  notes: string;
+  subject_name: string;
+}
+
+export interface CitizenWellnessGrowth {
+  id: string;
+  measurement_date: string;
+  weight: number;
+  height: number;
+  muac: number | null;
+  subject_name: string;
+}
+
+export interface CitizenWellnessDrive {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  date: string;
+}
+
+export interface CitizenWellnessResponse {
+  children: CitizenWellnessChild[];
+  immunizations: CitizenWellnessImmunization[];
+  nutrition_assessments: CitizenWellnessNutrition[];
+  growth_measurements: CitizenWellnessGrowth[];
+  drives: CitizenWellnessDrive[];
+}
+
+export async function fetchVerifiedCitizenWellness(
+  opts?: SupabaseHealthRequestOptions
+): Promise<CitizenWellnessResponse> {
+  const { baseEndpoint, apiKey } = resolveSupabaseConfig(opts);
+  const token = requireCitizenToken(opts);
+  const fetchFn = opts?.fetchFn ?? fetch;
+
+  const res = await fetchFn(`${baseEndpoint}/wellness`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      apikey: apiKey,
+      'x-citizen-token': token,
+    },
+  });
+
+  const payload = await handleResponse<{
+    status: 'success';
+    children?: CitizenWellnessChild[];
+    immunizations?: CitizenWellnessImmunization[];
+    nutrition_assessments?: CitizenWellnessNutrition[];
+    growth_measurements?: CitizenWellnessGrowth[];
+    drives?: CitizenWellnessDrive[];
+  }>(res);
+
+  return {
+    children: Array.isArray(payload.children) ? payload.children : [],
+    immunizations: Array.isArray(payload.immunizations) ? payload.immunizations : [],
+    nutrition_assessments: Array.isArray(payload.nutrition_assessments)
+      ? payload.nutrition_assessments
+      : [],
+    growth_measurements: Array.isArray(payload.growth_measurements)
+      ? payload.growth_measurements
+      : [],
+    drives: Array.isArray(payload.drives) ? payload.drives : [],
+  };
+}
+
 export async function fetchVerifiedCitizenHealthRecords(
   opts?: SupabaseHealthRequestOptions
 ): Promise<HealthRecordDTO[]> {

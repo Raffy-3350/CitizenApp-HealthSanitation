@@ -63,8 +63,17 @@ export interface PublicHealthDataBundle {
   patientBarangays?: any[];
 }
 
+export interface OwnedWellnessBundle {
+  children: any[];
+  immunizations: any[];
+  nutritionAssessments: any[];
+  growthMeasurements: any[];
+  announcements: any[];
+}
+
 export interface CitizenHealthRepository {
   listOwnedRecords(citizenUserId: number): Promise<OwnedHealthRecordsBundle>;
+  listOwnedWellness?(citizenUserId: number): Promise<OwnedWellnessBundle>;
   listPublicData?(): Promise<PublicHealthDataBundle>;
   findOrCreatePatient(citizen: VerifiedCitizenIdentity): Promise<number>;
   findDefaultActiveEmployeeId(): Promise<number | null>;
@@ -913,6 +922,98 @@ export async function handleCitizenHealthRequest(
     }
 
     const citizen = verified.citizen;
+
+    if (req.method === 'GET' && pathname.endsWith('/wellness')) {
+      const wellness: OwnedWellnessBundle = deps.repo.listOwnedWellness
+        ? await deps.repo.listOwnedWellness(citizen.citizen_user_id)
+        : {
+            children: [],
+            immunizations: [],
+            nutritionAssessments: [],
+            growthMeasurements: [],
+            announcements: [],
+          };
+
+      const childNameMap = new Map<number, string>();
+      const children = (wellness.children || []).map((c) => {
+        const name =
+          [c.first_name, c.last_name].filter(Boolean).join(' ').trim() ||
+          `Child #${c.id}`;
+        if (c.id) childNameMap.set(Number(c.id), name);
+        return {
+          id: Number(c.id || 0),
+          name,
+          birth_date: c.birth_date || '',
+          gender: c.gender || '',
+          vaccine_compliance: Number(c.vaccine_compliance ?? 0),
+          nutrition_status: String(c.nutrition_status || 'Normal'),
+        };
+      });
+
+      const resolveSubject = (row: any) => {
+        const cid = Number(row?.child_id || 0);
+        if (cid > 0 && childNameMap.has(cid)) return childNameMap.get(cid)!;
+        return citizen.full_name || 'Self';
+      };
+
+      const immunizations = (wellness.immunizations || []).map((imm) => ({
+        id: `IMM-${imm.id ?? ''}`,
+        vaccine_name: String(imm.vaccine_name || imm.vaccine || 'Routine Vaccine'),
+        dose_number: Number(imm.dose_number ?? 1),
+        date_administered: imm.date_administered || '',
+        next_due_date: imm.next_due_date || null,
+        status: String(imm.status || 'Completed'),
+        health_center: String(imm.health_center || 'Caloocan City Health Center'),
+        subject_name: resolveSubject(imm),
+      }));
+
+      const nutrition_assessments = (wellness.nutritionAssessments || []).map((n) => ({
+        id: `NUT-${n.id ?? ''}`,
+        assessment_date: n.assessment_date || (n.created_at ? String(n.created_at).slice(0, 10) : ''),
+        weight: Number(n.weight ?? 0),
+        height: Number(n.height ?? 0),
+        bmi: n.bmi !== undefined && n.bmi !== null ? Number(n.bmi) : null,
+        nutrition_status: String(n.nutrition_status || 'normal').toLowerCase(),
+        risk_level: String(n.risk_level || 'low').toLowerCase(),
+        assessment_type: String(n.assessment_type || 'pediatric_who'),
+        notes: String(n.notes || n.recommendations || ''),
+        subject_name: resolveSubject(n),
+      }));
+
+      const growth_measurements = (wellness.growthMeasurements || []).map((g) => ({
+        id: `GRW-${g.id ?? ''}`,
+        measurement_date: g.measurement_date || '',
+        weight: Number(g.weight ?? 0),
+        height: Number(g.height ?? 0),
+        muac: g.muac !== undefined && g.muac !== null ? Number(g.muac) : null,
+        subject_name: resolveSubject(g),
+      }));
+
+      const driveRegex = /immuniz|vaccin|bakuna|nutri|feeding|vitamin|growth|health drive|measles|polio|flu/i;
+      const drives = (wellness.announcements || [])
+        .filter((a) =>
+          driveRegex.test(`${a.title || ''} ${a.body || ''} ${a.category || ''}`)
+        )
+        .map((a) => ({
+          id: `DRV-${a.id ?? ''}`,
+          title: String(a.title || 'Health Drive'),
+          body: String(a.body || a.message || ''),
+          category: String(a.category || 'Health Advisory'),
+          date: String(a.created_at || '').slice(0, 10) || 'Recent',
+        }));
+
+      return jsonResponse(
+        {
+          status: 'success',
+          children,
+          immunizations,
+          nutrition_assessments,
+          growth_measurements,
+          drives,
+        },
+        200
+      );
+    }
 
     if (req.method === 'GET') {
       const bundle = await deps.repo.listOwnedRecords(citizen.citizen_user_id);

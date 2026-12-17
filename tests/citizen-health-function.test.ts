@@ -692,3 +692,54 @@ test('GET /public-data uses canonical 193 Caloocan barangay centroids when baran
   assert.equal(brgy82.latitude, 14.6615);
   assert.equal(brgy82.longitude, 120.9798);
 });
+
+test('GET /wellness returns verified citizen own immunizations, nutrition assessments, growth measurements, and vaccination drives', async () => {
+  let queriedCitizenId = 0;
+  const { deps } = createMockDeps({
+    repo: {
+      async listOwnedWellness(citizenUserId: number) {
+        queriedCitizenId = citizenUserId;
+        return {
+          children: [
+            { id: 11, first_name: 'Lia', last_name: 'Santos', birth_date: '2024-02-10', gender: 'Female', vaccine_compliance: 85, nutrition_status: 'Normal' },
+          ],
+          immunizations: [
+            { id: 101, child_id: 11, vaccine_name: 'Pentavalent', dose_number: 2, date_administered: '2026-11-01', next_due_date: '2027-01-15', status: 'Completed', health_center: 'Caloocan Main Health Center' },
+          ],
+          nutritionAssessments: [
+            { id: 201, child_id: 11, assessment_date: '2026-12-01', weight: 11.4, height: 84.5, bmi: 16.0, nutrition_status: 'normal', risk_level: 'low', assessment_type: 'pediatric_who', notes: 'Healthy growth trajectory' },
+          ],
+          growthMeasurements: [
+            { id: 301, child_id: 11, measurement_date: '2026-12-01', weight: 11.4, height: 84.5, muac: 14.8 },
+          ],
+          announcements: [
+            { id: 7, title: 'Barangay Bakuna Day - Free Measles Vaccine', body: 'Every Wednesday 8AM-12PM', category: 'Immunization', created_at: '2026-12-15T08:00:00Z' },
+            { id: 8, title: 'Road Repair Advisory', body: 'Main street closed', category: 'Traffic', created_at: '2026-12-15T08:00:00Z' },
+          ],
+        };
+      },
+    },
+  });
+
+  const res = await handleCitizenHealthRequest(
+    new Request('https://example.supabase.co/functions/v1/citizen-health/wellness?citizen_user_id=9999', {
+      method: 'GET',
+      headers: { 'x-citizen-token': 'valid-tok' },
+    }),
+    deps
+  );
+
+  assert.equal(res.status, 200);
+  assert.equal(queriedCitizenId, 42, 'must ignore spoofed citizen_user_id=9999 and use verified citizen 42');
+  const body = await res.json();
+  assert.equal(body.status, 'success');
+  assert.equal(body.children.length, 1);
+  assert.equal(body.immunizations.length, 1);
+  assert.equal(body.immunizations[0].vaccine_name, 'Pentavalent');
+  assert.equal(body.immunizations[0].next_due_date, '2027-01-15');
+  assert.equal(body.nutrition_assessments.length, 1);
+  assert.equal(body.nutrition_assessments[0].nutrition_status, 'normal');
+  assert.equal(body.growth_measurements.length, 1);
+  assert.equal(body.drives.length, 1, 'should include only immunization/nutrition/health drives');
+  assert.equal(body.drives[0].title, 'Barangay Bakuna Day - Free Measles Vaccine');
+});

@@ -51,8 +51,8 @@ const HUB_ITEMS: HubCardItem[] = [
     color: '#EF4444',
   },
   {
-    title: 'Immunization Records',
-    subtitle: 'View verified child & adult vaccination logs',
+    title: 'Immunization & Nutrition',
+    subtitle: 'Vaccination passport, growth & nutrition tracking, and health drives',
     route: '/health/immunizations',
     category: 'IMMUNIZATION RECORD',
     icon: 'medkit-outline',

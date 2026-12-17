@@ -198,3 +198,35 @@ test('fetchPublicHealthData fetches doctors, surveillance_summary, and announcem
   assert.equal(data.surveillance_summary.length, 1);
   assert.equal(data.announcements.length, 1);
 });
+
+test('fetchVerifiedCitizenWellness sends x-citizen-token to /wellness and parses wellness bundle', async () => {
+  const mod = await import('../src/services/supabase-health-service');
+  assert.equal(typeof mod.fetchVerifiedCitizenWellness, 'function');
+
+  let capturedUrl = '';
+  let capturedToken = '';
+  const data = await mod.fetchVerifiedCitizenWellness({
+    ...SAMPLE_ENV,
+    token: 'signed-tok-102',
+    fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedToken = ((init?.headers as Record<string, string>) || {})['x-citizen-token'] || '';
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          children: [],
+          immunizations: [{ id: 'IMM-1', vaccine_name: 'MMR', dose_number: 1, date_administered: '2026-12-01', next_due_date: '2027-06-01', status: 'Completed', health_center: 'Caloocan Main', subject_name: 'Self' }],
+          nutrition_assessments: [{ id: 'NUT-1', assessment_date: '2026-12-01', weight: 62, height: 170, bmi: 21.5, nutrition_status: 'normal', risk_level: 'low', assessment_type: 'adult_bmi', notes: 'Normal BMI', subject_name: 'Self' }],
+          growth_measurements: [],
+          drives: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch,
+  });
+
+  assert.equal(capturedUrl, 'https://fenezpgytgeriefzbtal.supabase.co/functions/v1/citizen-health/wellness');
+  assert.equal(capturedToken, 'signed-tok-102');
+  assert.equal(data.immunizations.length, 1);
+  assert.equal(data.nutrition_assessments.length, 1);
+});

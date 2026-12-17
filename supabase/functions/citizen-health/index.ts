@@ -87,6 +87,60 @@ function createSupabaseRestRepo(
       return { appointments, permits, serviceRequests, immunizations, reports };
     },
 
+    async listOwnedWellness(citizenUserId: number) {
+      const id = encodeURIComponent(String(citizenUserId));
+      const [children, patients, announcements] = await Promise.all([
+        selectRows(
+          'children',
+          `citizen_user_id=eq.${id}&select=id,first_name,last_name,birth_date,gender,vaccine_compliance,nutrition_status&order=id.desc`
+        ).catch(() => []),
+        selectRows('patients', `citizen_user_id=eq.${id}&select=id`).catch(() => []),
+        selectRows(
+          'announcements',
+          'is_active=eq.true&select=id,title,body,category,created_at&order=id.desc&limit=20'
+        ).catch(() => []),
+      ]);
+
+      const childIds = children.map((c: any) => c.id).filter(Boolean).join(',');
+      const patientIds = patients.map((p: any) => p.id).filter(Boolean).join(',');
+
+      const [childImms, patientImms, childNutr, patientNutr, growthMeasurements] = await Promise.all([
+        childIds
+          ? selectRows('immunizations', `child_id=in.(${childIds})&order=date_administered.desc`).catch(() => [])
+          : Promise.resolve([]),
+        patientIds
+          ? selectRows('immunizations', `patient_id=in.(${patientIds})&order=date_administered.desc`).catch(() => [])
+          : Promise.resolve([]),
+        childIds
+          ? selectRows('nutrition_assessments', `child_id=in.(${childIds})&order=assessment_date.desc`).catch(() => [])
+          : Promise.resolve([]),
+        patientIds
+          ? selectRows('nutrition_assessments', `patient_id=in.(${patientIds})&order=assessment_date.desc`).catch(() => [])
+          : Promise.resolve([]),
+        childIds
+          ? selectRows('growth_measurements', `child_id=in.(${childIds})&order=measurement_date.desc`).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+
+      const dedupeById = (rows: any[]) => {
+        const seen = new Set<string>();
+        return rows.filter((r) => {
+          const key = String(r?.id ?? '');
+          if (!key || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      };
+
+      return {
+        children,
+        immunizations: dedupeById([...childImms, ...patientImms]),
+        nutritionAssessments: dedupeById([...childNutr, ...patientNutr]),
+        growthMeasurements,
+        announcements,
+      };
+    },
+
     async listPublicData() {
       const [employees, surveillanceCases, announcements, barangays, consultations, patientBarangays] =
         await Promise.all([
