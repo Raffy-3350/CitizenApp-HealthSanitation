@@ -743,3 +743,32 @@ test('GET /wellness returns verified citizen own immunizations, nutrition assess
   assert.equal(body.drives.length, 1, 'should include only immunization/nutrition/health drives');
   assert.equal(body.drives[0].title, 'Barangay Bakuna Day - Free Measles Vaccine');
 });
+
+test('POST /records returns 429 RATE_LIMITED with Retry-After when per-citizen write limit is exceeded', async () => {
+  const { deps, calls } = createMockDeps();
+  deps.rateLimit = { maxWritesPerWindow: 2, windowMs: 60_000 };
+
+  const makeReq = () =>
+    new Request('https://example.supabase.co/functions/v1/citizen-health/records', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-citizen-token': 'valid-tok' },
+      body: JSON.stringify({
+        category: 'WASTEWATER SERVICE',
+        title: 'Septic Desludging',
+        description: 'Rate limit test',
+        address: 'Caloocan City',
+      }),
+    });
+
+  const r1 = await handleCitizenHealthRequest(makeReq(), deps);
+  const r2 = await handleCitizenHealthRequest(makeReq(), deps);
+  const r3 = await handleCitizenHealthRequest(makeReq(), deps);
+
+  assert.equal(r1.status, 201);
+  assert.equal(r2.status, 201);
+  assert.equal(r3.status, 429);
+  assert.ok(r3.headers.get('Retry-After'));
+  const body = await r3.json();
+  assert.equal(body.code, 'RATE_LIMITED');
+  assert.equal(calls.created.length, 2, 'third rate-limited request must not write to repository');
+});

@@ -58,3 +58,32 @@ test('VerificationSuccessStep supports returning unverified users to login inste
   const src = readRepoFile('src/features/identity/verification/VerificationSuccessStep.tsx');
   assert.match(src, /Return to Login/);
 });
+
+test('HomeScreen routes Health and Medical directly to /health instead of UnderDevelopmentModal', () => {
+  const src = readRepoFile('src/features/dashboard/HomeScreen.tsx');
+  assert.equal(
+    src.includes('serviceName: "Health and Medical Clinic Services"'),
+    false,
+    'HomeScreen must not show UnderDevelopmentModal for Health and Medical'
+  );
+  assert.match(src, /router\.push\(\s*['"]\/health['"]/);
+});
+
+test('ProfileService calls get-profile.php directly without wasted /profile 405 CORS preflight', () => {
+  const src = readRepoFile('src/services/profile-service.ts');
+  assert.equal(
+    src.includes('`${API_BASE_URL}/profile?'),
+    false,
+    'ProfileService must not hit dead /profile? endpoint before get-profile.php'
+  );
+  assert.match(src, /get-profile\.php/);
+});
+
+test('LoginScreen wires rememberMe state into promoteToVerifiedSession and app/index.tsx restores remembered verified sessions', () => {
+  const loginSrc = readRepoFile('src/features/auth/screens/LoginScreen.tsx');
+  assert.match(loginSrc, /persist:\s*rememberMe/);
+
+  const indexSrc = readRepoFile('app/index.tsx');
+  assert.match(indexSrc, /loadStoredSession/);
+  assert.match(indexSrc, /isCitizenVerified/);
+});

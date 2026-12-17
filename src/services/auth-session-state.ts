@@ -134,7 +134,10 @@ export function createAuthSessionStore(
     pendingVerification = true;
   }
 
-  async function promoteToVerifiedSession(data?: SessionUserInput) {
+  async function promoteToVerifiedSession(
+    data?: SessionUserInput,
+    opts?: { persist?: boolean }
+  ) {
     if (data) {
       applyUserFields(data);
     }
@@ -142,6 +145,10 @@ export function createAuthSessionStore(
     explicitGuest = false;
     verified = true;
     pendingVerification = false;
+    if (opts?.persist === false) {
+      await clearStoredSession();
+      return;
+    }
     await persistSession();
   }
 

@@ -64,7 +64,6 @@ export class ProfileService {
       if (citizenUserId) queryParams.append('citizen_user_id', citizenUserId.toString());
 
       const endpoints = [
-        `${API_BASE_URL}/profile?${queryParams.toString()}`,
         `${API_BASE_URL}/get-profile.php?${queryParams.toString()}`
       ];
 

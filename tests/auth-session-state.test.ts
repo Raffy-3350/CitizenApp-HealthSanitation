@@ -217,3 +217,32 @@ test('setCurrentUser for the same already-verified user preserves isVerified and
   assert.equal(session.canAccessTabs(), true);
   assert.equal(session.getHealthToken(), 'signed-health-102');
 });
+
+test('promoteToVerifiedSession respects persist: false (Remember Me unchecked) by staying in-memory and clearing storage', async () => {
+  const storage = createMemoryStorage({
+    civentral_auth_session: JSON.stringify({
+      token: 'old-tok',
+      email: 'old@example.com',
+      citizen_user_id: 1,
+      isVerified: true,
+    }),
+  });
+  const session = createAuthSessionStore(storage);
+
+  await session.promoteToVerifiedSession(
+    {
+      email: 'suzzyjoshh@gmail.com',
+      citizen_user_id: 102,
+      token: 'session-only-tok',
+      healthToken: 'health-only-tok',
+    },
+    { persist: false }
+  );
+
+  assert.equal(session.isCitizenVerified(), true);
+  assert.equal(session.canAccessTabs(), true);
+  assert.equal(session.getHealthToken(), 'health-only-tok');
+  assert.equal(storage.setCalls, 0, 'must not write to SecureStore when rememberMe is false');
+  assert.equal(storage.deleteCalls, 1, 'must clear any previously remembered session');
+  assert.equal(storage.store.size, 0);
+});

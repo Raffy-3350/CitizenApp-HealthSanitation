@@ -939,7 +939,7 @@ export function HomeScreen() {
           <View style={[styles.shortcutRow, { backgroundColor: C.surface, borderColor: C.border }]}>
             <TouchableOpacity
               style={styles.shortcutItem}
-              onPress={() => setUnderDevModal({ visible: true, serviceName: "Health and Medical Clinic Services" })}
+              onPress={() => router.push('/health' as any)}
               activeOpacity={0.8}
             >
               <IconSymbol name="cross.case.fill" size={15} color={C.blue} />

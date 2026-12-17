@@ -73,8 +73,11 @@ export class AuthService {
     sessionStore.setPendingVerificationSession(data);
   }
 
-  static async promoteToVerifiedSession(data?: SessionUserInput) {
-    await sessionStore.promoteToVerifiedSession(data);
+  static async promoteToVerifiedSession(
+    data?: SessionUserInput,
+    opts?: { persist?: boolean }
+  ) {
+    await sessionStore.promoteToVerifiedSession(data, opts);
   }
 
   static setCurrentUser(data: SessionUserInput) {

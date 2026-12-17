@@ -83,12 +83,18 @@ export interface CitizenHealthRepository {
   createFiledReport(row: Record<string, any>): Promise<any>;
 }
 
+export interface CitizenHealthRateLimitConfig {
+  maxWritesPerWindow: number;
+  windowMs: number;
+}
+
 export interface CitizenHealthDeps {
   fetchFn: typeof fetch;
   repo: CitizenHealthRepository;
   civentralApiBaseUrl: string;
   civentralCitizenApiUrl: string;
   signingSecret?: string;
+  rateLimit?: CitizenHealthRateLimitConfig;
 }
 
 export const CORS_HEADERS: Record<string, string> = {
@@ -97,12 +103,41 @@ export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-citizen-token',
 };
 
-function jsonResponse(body: Record<string, any>, status = 200): Response {
+const writeBuckets = new Map<string, number[]>();
+
+function checkWriteRateLimit(
+  bucketKey: string,
+  config?: CitizenHealthRateLimitConfig
+): { allowed: true } | { allowed: false; retryAfterSec: number } {
+  const maxWrites = config?.maxWritesPerWindow ?? 15;
+  const windowMs = config?.windowMs ?? 60_000;
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const timestamps = (writeBuckets.get(bucketKey) || []).filter((t) => t > cutoff);
+
+  if (timestamps.length >= maxWrites) {
+    const oldest = timestamps[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    writeBuckets.set(bucketKey, timestamps);
+    return { allowed: false, retryAfterSec };
+  }
+
+  timestamps.push(now);
+  writeBuckets.set(bucketKey, timestamps);
+  return { allowed: true };
+}
+
+function jsonResponse(
+  body: Record<string, any>,
+  status = 200,
+  extraHeaders: Record<string, string> = {}
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       ...CORS_HEADERS,
       'Content-Type': 'application/json',
+      ...extraHeaders,
     },
   });
 }
@@ -1029,6 +1064,22 @@ export async function handleCitizenHealthRequest(
     }
 
     if (req.method === 'POST') {
+      const rateKey = deps.rateLimit
+        ? `custom:${citizen.citizen_user_id}:${deps.rateLimit.maxWritesPerWindow}:${deps.rateLimit.windowMs}`
+        : `write:${citizen.citizen_user_id}`;
+      const rateCheck = checkWriteRateLimit(rateKey, deps.rateLimit);
+      if (!rateCheck.allowed) {
+        return jsonResponse(
+          {
+            status: 'error',
+            code: 'RATE_LIMITED',
+            message: `Too many submissions. Please wait ${rateCheck.retryAfterSec} seconds and try again.`,
+          },
+          429,
+          { 'Retry-After': String(rateCheck.retryAfterSec) }
+        );
+      }
+
       const body = await req.json().catch(() => null);
       if (!body || typeof body !== 'object') {
         return jsonResponse(

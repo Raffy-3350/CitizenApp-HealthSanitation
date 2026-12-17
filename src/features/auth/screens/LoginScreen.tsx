@@ -99,13 +99,16 @@ export function LoginScreen() {
         password.trim()
       ).catch(() => null);
 
-      await AuthService.promoteToVerifiedSession({
-        email: resolvedEmail,
-        citizen_user_id: resolvedUserId ?? undefined,
-        user: response.user,
-        token: response.token || AuthService.getAuthToken() || undefined,
-        healthToken: signedHealthToken || undefined,
-      });
+      await AuthService.promoteToVerifiedSession(
+        {
+          email: resolvedEmail,
+          citizen_user_id: resolvedUserId ?? undefined,
+          user: response.user,
+          token: response.token || AuthService.getAuthToken() || undefined,
+          healthToken: signedHealthToken || undefined,
+        },
+        { persist: rememberMe }
+      );
 
       setIsRedirecting(true);
 
