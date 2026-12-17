@@ -29,13 +29,48 @@ interface RiskArea {
   description: string;
 }
 
+const KNOWN_BARANGAY_COORDS: Record<string, { latitude: number; longitude: number }> = {
+  'san jose': { latitude: 14.6542, longitude: 120.9775 },
+  'barangay 1': { latitude: 14.6562, longitude: 120.9718 },
+  'dagat-dagatan': { latitude: 14.655, longitude: 120.973 },
+  'maypajo': { latitude: 14.6442, longitude: 120.9692 },
+  'grace park': { latitude: 14.6512, longitude: 120.9854 },
+  'sangandaan': { latitude: 14.6578, longitude: 120.9712 },
+  'monumento': { latitude: 14.6571, longitude: 120.9841 },
+  'bagumbong': { latitude: 14.7497, longitude: 121.0372 },
+  'bagong silang': { latitude: 14.7731, longitude: 121.0456 },
+  'camarin': { latitude: 14.7565, longitude: 121.0468 },
+  'deparo': { latitude: 14.7435, longitude: 121.0282 },
+  'tala': { latitude: 14.7654, longitude: 121.0695 },
+  'llano': { latitude: 14.7368, longitude: 121.0156 },
+  'kaybiga': { latitude: 14.7276, longitude: 121.0084 },
+  'baesa': { latitude: 14.6778, longitude: 121.0102 },
+};
+
 function coordsForBarangay(barangay: string): { latitude: number; longitude: number } {
-  let hash = 0;
-  for (let i = 0; i < barangay.length; i++) {
-    hash = (hash * 31 + barangay.charCodeAt(i)) % 10000;
+  const norm = barangay.trim().toLowerCase();
+  for (const [key, coords] of Object.entries(KNOWN_BARANGAY_COORDS)) {
+    if (norm.includes(key)) {
+      return coords;
+    }
   }
-  const latOffset = ((hash % 100) / 100 - 0.5) * 0.04;
-  const lngOffset = (((Math.floor(hash / 100)) % 100) / 100 - 0.5) * 0.04;
+  const numMatch = norm.match(/barangay\s*(\d+)/i) || norm.match(/brgy\.?\s*(\d+)/i);
+  if (numMatch) {
+    const num = Number(numMatch[1]);
+    // Caloocan South (Brgy 1-164) vs Caloocan North (Brgy 165-188)
+    const base = num >= 165
+      ? { latitude: 14.752, longitude: 121.038 }
+      : { latitude: 14.653, longitude: 120.978 };
+    const latOffset = (((num * 17) % 40) - 20) * 0.0006;
+    const lngOffset = (((num * 29) % 40) - 20) * 0.0006;
+    return { latitude: base.latitude + latOffset, longitude: base.longitude + lngOffset };
+  }
+  let hash = 0;
+  for (let i = 0; i < norm.length; i++) {
+    hash = (hash * 31 + norm.charCodeAt(i)) % 10000;
+  }
+  const latOffset = ((hash % 100) / 100 - 0.5) * 0.03;
+  const lngOffset = (((Math.floor(hash / 100)) % 100) / 100 - 0.5) * 0.03;
   return {
     latitude: CALOOCAN_CENTER.latitude + latOffset,
     longitude: CALOOCAN_CENTER.longitude + lngOffset,
@@ -120,11 +155,18 @@ function getLeafletMapHtml(
 </head><body><div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const center = [${CALOOCAN_CENTER.latitude}, ${CALOOCAN_CENTER.longitude}];
-const caloocanBounds = ${bounds};
-const risks = ${risks};
 const user = ${user};
-const map = L.map('map', { zoomControl: true, minZoom: 12, maxZoom: 18, maxBounds: caloocanBounds, maxBoundsViscosity: 1.0 }).setView(center, 14);
+const risks = ${risks};
+const center = user ? [user.latitude, user.longitude] : [${CALOOCAN_CENTER.latitude}, ${CALOOCAN_CENTER.longitude}];
+const map = L.map('map', {
+  zoomControl: true,
+  scrollWheelZoom: true,
+  touchZoom: true,
+  doubleClickZoom: true,
+  dragging: true,
+  minZoom: 5,
+  maxZoom: 18
+}).setView(center, 14);
 L.tileLayer('${tileUrl}', { maxZoom: 19, attribution: '${tileAttr}' }).addTo(map);
 
 const bounds = [];
@@ -185,7 +227,11 @@ if (user) {
   L.marker(userPoint, { icon: userIcon }).addTo(map).bindTooltip('You are here', { direction: 'top', offset: [0, -40] }).bindPopup('Your current location');
   bounds.push(userPoint);
 }
-if (bounds.length) map.fitBounds(bounds, { padding: [24, 24] });
+if (bounds.length === 1) {
+  map.setView(bounds[0], 14);
+} else if (bounds.length > 1) {
+  map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+}
 </script></body></html>`;
 }
 
@@ -199,6 +245,30 @@ export function TrackerScreen() {
   const requestLocation = async () => {
     setIsLoading(true);
     try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+        const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 15000,
+            maximumAge: 0,
+          });
+        });
+        setPermissionDenied(false);
+        setLocation({
+          coords: {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            altitude: pos.coords.altitude,
+            accuracy: pos.coords.accuracy,
+            altitudeAccuracy: pos.coords.altitudeAccuracy,
+            heading: pos.coords.heading,
+            speed: pos.coords.speed,
+          },
+          timestamp: pos.timestamp,
+        });
+        return;
+      }
+
       const response = await Location.requestForegroundPermissionsAsync();
       if (!response.granted) {
         setPermissionDenied(true);
@@ -206,7 +276,9 @@ export function TrackerScreen() {
       }
 
       setPermissionDenied(false);
-      const currentLocation = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const currentLocation = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
       setLocation(currentLocation);
     } catch {
       setPermissionDenied(true);
@@ -249,9 +321,15 @@ export function TrackerScreen() {
     return riskAreas.slice(0, 3);
   }, [location, proximity.nearbyZones, riskAreas]);
 
+  const mapZones = useMemo(() => {
+    if (!location) return riskAreas.slice(0, 3);
+    if (proximity.nearbyZones.length > 0) return proximity.nearbyZones;
+    return proximity.nearestZone ? [proximity.nearestZone] : [];
+  }, [location, proximity.nearbyZones, proximity.nearestZone, riskAreas]);
+
   const mapHtml = useMemo(
-    () => getLeafletMapHtml(displayedZones, location, isDarkMode),
-    [displayedZones, isDarkMode, location]
+    () => getLeafletMapHtml(mapZones, location, isDarkMode),
+    [mapZones, isDarkMode, location]
   );
 
   return (
