@@ -101,3 +101,24 @@ test('UX [Proactive Clinic Hours Hint]: BookAppointmentModal displays clinic ope
     'BookAppointmentModal must show clinic operating hours helper text upfront above/near Date & Time'
   );
 });
+
+test('UX [Full-Screen Immunization Workspace]: /health/immunizations renders full-screen matching other health services (not floating modal)', () => {
+  const routeSrc = fs.readFileSync(
+    path.join(ROOT, 'app/health/immunizations.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(
+    routeSrc,
+    /visible=\{true\}/,
+    'app/health/immunizations.tsx must render full-screen instead of a floating modal overlay'
+  );
+  const screenSrc = fs.readFileSync(
+    path.join(ROOT, 'src/features/health/ImmunizationRecordsScreen.tsx'),
+    'utf8'
+  );
+  assert.match(
+    screenSrc,
+    /chevron\.left/,
+    'ImmunizationRecordsScreen should include the standard workspace back button matching other health services'
+  );
+});

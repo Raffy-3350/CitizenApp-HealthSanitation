@@ -1,3 +1,4 @@
+import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
 import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
 import { AuthService } from '@/src/services/auth-service';
@@ -9,18 +10,18 @@ import {
 } from '@/src/services/supabase-health-service';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export interface ImmunizationRecordsScreenProps {
   visible?: boolean;
@@ -49,7 +50,10 @@ function ImmunizationContent({
   onClose?: () => void;
   compact?: boolean;
 }) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { isDarkMode } = useTheme();
+  const accentColor = '#F59E0B';
   const [activeTab, setActiveTab] = useState<'immunizations' | 'nutrition'>('immunizations');
   const [wellness, setWellness] = useState<CitizenWellnessResponse>(EMPTY_WELLNESS);
   const [loading, setLoading] = useState(false);
@@ -116,81 +120,87 @@ function ImmunizationContent({
   }, [wellness.nutrition_assessments, wellness.children]);
 
   const isBlocked = accessState === 'unverified' || accessState === 'unauthenticated';
+  const dm = isDarkMode;
 
   return (
-    <SafeAreaView
+    <View
       style={[
         styles.container,
         compact && styles.sheetContainer,
-        isDarkMode && { backgroundColor: '#0B132B' },
+        dm && { backgroundColor: '#0B132B' },
       ]}
     >
-      <View
-        style={[
-          styles.header,
-          isDarkMode && { backgroundColor: '#1C2541', borderBottomColor: '#3A506B' },
-        ]}
-      >
-        <View>
-          <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>
-            Immunization &amp; Nutrition
-          </Text>
-          <Text style={styles.subtitle}>Personal Health Passport &amp; Growth Tracking</Text>
-        </View>
-        {onClose ? (
-          <TouchableOpacity
-            accessibilityLabel="Close immunization and nutrition tracker"
-            onPress={onClose}
-            style={styles.closeButton}
-          >
-            <Ionicons name="close" size={24} color="#64748B" />
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
       <ScrollView
         style={styles.recordsScroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 110, 128) },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <HealthVerificationGateCard
-          accessState={accessState}
-          error={error}
-          onRetry={loadWellness}
-        />
+        {/* Accent-Tinted Workspace Header Card — matches Appointments, Permits, Wastewater & Reports */}
+        <View
+          style={[
+            styles.headerCard,
+            {
+              backgroundColor: dm ? '#1C2541' : `${accentColor}12`,
+              borderColor: dm ? '#3A506B' : `${accentColor}40`,
+            },
+          ]}
+        >
+          <View style={styles.headerRow}>
+            <TouchableOpacity
+              onPress={() => (onClose ? onClose() : router.back())}
+              style={[
+                styles.backBtn,
+                dm && { backgroundColor: '#0F172A', borderColor: '#3A506B' },
+              ]}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <IconSymbol
+                name="chevron.left"
+                size={18}
+                color={dm ? '#F8FAFC' : '#0F172A'}
+              />
+            </TouchableOpacity>
+            <View style={styles.headerTextCol}>
+              <Text style={[styles.title, dm && { color: '#F8FAFC' }]}>
+                Immunization &amp; Nutrition
+              </Text>
+              <Text style={[styles.subtitle, dm && { color: '#94A3B8' }]}>
+                Personal vaccination passport, growth &amp; nutrition tracking
+              </Text>
+            </View>
+          </View>
 
-        {!isBlocked && (
-          <>
-            {/* Summary Strip */}
-            <View style={styles.summaryRow}>
-              <View
-                style={[
-                  styles.summaryCard,
-                  isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' },
-                ]}
-              >
-                <Text style={styles.summaryNum}>{wellness.immunizations.length}</Text>
-                <Text style={[styles.summaryLabel, isDarkMode && { color: '#94A3B8' }]}>
+          {!isBlocked && (
+            <View
+              style={[
+                styles.statsStrip,
+                dm && { backgroundColor: '#0F172A', borderColor: '#3A506B' },
+              ]}
+            >
+              <View style={styles.statCell}>
+                <Text style={[styles.statValue, { color: accentColor }]}>
+                  {wellness.immunizations.length}
+                </Text>
+                <Text style={[styles.statLabel, dm && { color: '#94A3B8' }]}>
                   Vaccines
                 </Text>
               </View>
-              <View
-                style={[
-                  styles.summaryCard,
-                  isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' },
-                ]}
-              >
-                <Text style={[styles.summaryNum, { color: '#D97706' }]}>{upcomingDueCount}</Text>
-                <Text style={[styles.summaryLabel, isDarkMode && { color: '#94A3B8' }]}>
+              <View style={[styles.statDivider, dm && { backgroundColor: '#3A506B' }]} />
+              <View style={styles.statCell}>
+                <Text style={[styles.statValue, { color: '#D97706' }]}>
+                  {upcomingDueCount}
+                </Text>
+                <Text style={[styles.statLabel, dm && { color: '#94A3B8' }]}>
                   Next Due
                 </Text>
               </View>
-              <View
-                style={[
-                  styles.summaryCard,
-                  isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' },
-                ]}
-              >
+              <View style={[styles.statDivider, dm && { backgroundColor: '#3A506B' }]} />
+              <View style={styles.statCell}>
                 <Text
                   style={[
                     styles.summaryStatusText,
@@ -200,11 +210,22 @@ function ImmunizationContent({
                 >
                   {latestNutritionStatus}
                 </Text>
-                <Text style={[styles.summaryLabel, isDarkMode && { color: '#94A3B8' }]}>
+                <Text style={[styles.statLabel, dm && { color: '#94A3B8' }]}>
                   Nutrition
                 </Text>
               </View>
             </View>
+          )}
+        </View>
+
+        <HealthVerificationGateCard
+          accessState={accessState}
+          error={error}
+          onRetry={loadWellness}
+        />
+
+        {!isBlocked && (
+          <>
 
             {/* Announced Vaccination & Nutrition Drives */}
             {wellness.drives.length > 0 ? (
@@ -470,7 +491,7 @@ function ImmunizationContent({
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -510,29 +531,73 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     overflow: 'hidden',
   },
-  header: {
+  headerCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 4,
+  },
+  headerRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  headerTextCol: {
+    flex: 1,
   },
   title: {
     fontSize: 20,
     fontWeight: '800',
     color: '#0F172A',
+    letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: 12,
+    fontWeight: '500',
+    color: '#475569',
+    marginTop: 3,
+    lineHeight: 17,
+  },
+  statsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginTop: 14,
+    paddingVertical: 10,
+  },
+  statCell: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  statValue: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  statLabel: {
+    fontSize: 11,
     fontWeight: '600',
     color: '#64748B',
     marginTop: 2,
   },
-  closeButton: {
-    padding: 6,
+  statDivider: {
+    width: 1,
+    height: 26,
+    backgroundColor: '#E2E8F0',
   },
   recordsScroll: {
     flex: 1,
