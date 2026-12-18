@@ -237,9 +237,69 @@ export function BookAppointmentModal({
               <Text style={[appointmentStyles.label, isDarkMode && { color: "#CBD5E1" }]}>
                 Service Type <Text style={appointmentStyles.required}>*</Text>
               </Text>
-              <View style={[appointmentStyles.pickerContainer, isDarkMode && { backgroundColor: "#0F172A", borderColor: "#3A506B" }]}>
-                <ThemedPicker value={serviceType} onChange={setServiceType} placeholder="Select a service" options={SERVICE_TYPES} isDarkMode={isDarkMode} />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {SERVICE_TYPES.map((option) => {
+                  const selected = serviceType === option;
+                  return (
+                    <TouchableOpacity
+                      key={option}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setServiceType(option);
+                        setAppointmentError("");
+                      }}
+                      style={{
+                        width: "48%",
+                        minHeight: 46,
+                        paddingHorizontal: 10,
+                        paddingVertical: 10,
+                        borderRadius: 10,
+                        borderWidth: 1.5,
+                        borderColor: selected
+                          ? "#176B87"
+                          : isDarkMode
+                            ? "#3A506B"
+                            : "#CBD5E1",
+                        backgroundColor: selected
+                          ? isDarkMode
+                            ? "#0F2942"
+                            : "#EBF5FB"
+                          : isDarkMode
+                            ? "#0F172A"
+                            : "#FFFFFF",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: selected ? "700" : "600",
+                          color: selected
+                            ? isDarkMode
+                              ? "#38BDF8"
+                              : "#176B87"
+                            : isDarkMode
+                              ? "#E2E8F0"
+                              : "#1E293B",
+                        }}
+                      >
+                        {option}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
+
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: isDarkMode ? "#94A3B8" : "#475569",
+                  marginTop: 12,
+                  marginBottom: 2,
+                }}
+              >
+                Clinic hours: Mon–Fri • Morning 8:00 AM–12:00 PM • Afternoon 1:00 PM–5:00 PM
+              </Text>
 
               <View style={appointmentStyles.dateTimeRow}>
                 <View style={appointmentStyles.dateTimeField}>

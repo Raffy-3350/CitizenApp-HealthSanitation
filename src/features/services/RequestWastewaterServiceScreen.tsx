@@ -175,8 +175,76 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
 
           <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>Service Type <Text style={styles.required}>*</Text></Text>
-            <View style={[styles.pickerContainer, isDarkMode && { backgroundColor: '#0F172A', borderColor: '#3A506B' }]}>
-              <ThemedPicker value={serviceType} onChange={setServiceType} placeholder="Select Wastewater Service" options={SERVICE_TYPES} isDarkMode={isDarkMode} />
+            <View style={{ gap: 8 }}>
+              {CITIZEN_WASTEWATER_SERVICES.map((item) => {
+                const selected = serviceType === item.category;
+                const itemFee = calculateWastewaterFee(item.category);
+                return (
+                  <TouchableOpacity
+                    key={item.category}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      setServiceType(item.category);
+                      setFormError('');
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      minHeight: 50,
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: selected
+                        ? '#176B87'
+                        : isDarkMode
+                          ? '#3A506B'
+                          : '#CBD5E1',
+                      backgroundColor: selected
+                        ? isDarkMode
+                          ? '#0F2942'
+                          : '#EBF5FB'
+                        : isDarkMode
+                          ? '#0F172A'
+                          : '#FFFFFF',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        flex: 1,
+                        fontSize: 13,
+                        fontWeight: selected ? '700' : '600',
+                        color: selected
+                          ? isDarkMode
+                            ? '#38BDF8'
+                            : '#176B87'
+                          : isDarkMode
+                            ? '#F8FAFC'
+                            : '#1E293B',
+                        marginRight: 8,
+                      }}
+                    >
+                      {item.category}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: '800',
+                        color: selected
+                          ? isDarkMode
+                            ? '#38BDF8'
+                            : '#176B87'
+                          : isDarkMode
+                            ? '#CBD5E1'
+                            : '#475569',
+                      }}
+                    >
+                      {formatPhpAmount(itemFee.total)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
             <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>Barangay</Text>

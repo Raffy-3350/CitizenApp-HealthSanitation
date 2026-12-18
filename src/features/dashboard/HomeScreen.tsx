@@ -9,6 +9,7 @@ import {
     ProfileService,
 } from "@/src/services/profile-service";
 import { CivicApiService, SummaryCounts, TrackedItem } from "@/src/services/api";
+import { fetchPublicHealthData } from "@/src/services/supabase-health-service";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
@@ -49,44 +50,7 @@ interface ActivityItem {
   domainId: string;
 }
 
-const INITIAL_ANNOUNCEMENTS: AnnouncementItem[] = [
-  {
-    id: "ANC-101",
-    category: "EMERGENCY ADVISORY",
-    badgeVariant: "danger",
-    title: "Typhoon Weather Advisory #2 - DRRM Command Center",
-    date: "July 27, 2026 - 10 mins ago",
-    summary:
-      "Civentral DRRM Command Center issued heavy rainfall alert for Barangay Central. Emergency response teams deployed.",
-    fullBody:
-      `The Civentral Disaster Risk Reduction and Management (DRRM) Office has raised Alert Level 2 due to heavy monsoon rains. Emergency evacuation shelters at Barangay Covered Courts are open. For emergency rescue, tap the SOS button or call hotline ${process.env.EXPO_PUBLIC_HOTLINE_NUMBER || "(02) 8000-0000"}.`,
-    department: "Civentral DRRM Command Center",
-  },
-  {
-    id: "ANC-102",
-    category: "COMMUNITY BROADCAST",
-    badgeVariant: "info",
-    title: "Free Mobile Health Vaccination Clinic in Barangay 171",
-    date: "July 26, 2026 - 1 day ago",
-    summary:
-      "Free health checkups, dental services, and childhood vaccinations scheduled at Barangay 171 Covered Court this Friday.",
-    fullBody:
-      "The City Health Department invites all residents of Barangay 171 to the free Mobile Health Caravan on Friday from 8:00 AM to 4:00 PM. Free services include general consultations, blood pressure checks, pediatric checkups, and flu vaccinations.",
-    department: "City Health Department",
-  },
-  {
-    id: "ANC-103",
-    category: "CIVIC NOTICE",
-    badgeVariant: "success",
-    title: "Online Business Permit Renewal Fast-Track Portal Open",
-    date: "July 25, 2026 - 2 days ago",
-    summary:
-      `${process.env.EXPO_PUBLIC_CITY_NAME || 'Caloocan City'} Treasury launches instant digital clearance processing for Q3 business permit renewals.`,
-    fullBody:
-      "Business owners can now apply for, renew, and pay Q3 business permits completely online via Civentral. Approved e-permits with official QR verification will be issued within 24 hours of payment clearance.",
-    department: "Business Permits and Licensing Office (BPLO)",
-  },
-];
+// Live announcements are fetched from Supabase via fetchPublicHealthData() — no hardcoded demo advisories.
 
 
 function getGreeting(): string {
@@ -177,8 +141,36 @@ export function HomeScreen() {
     citizen_id_number: session.user?.citizen_id_number,
   });
 
+  const [liveAnnouncements, setLiveAnnouncements] = useState<AnnouncementItem[]>([]);
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicHealthData()
+      .then((pub) => {
+        if (!active || !Array.isArray(pub.announcements)) return;
+        const mapped: AnnouncementItem[] = pub.announcements.map((a) => {
+          const catRaw = String(a.category || "").toLowerCase();
+          const isAlert = /alert|emergency|outbreak|warning/.test(catRaw);
+          return {
+            id: String(a.id),
+            category: isAlert ? "EMERGENCY ADVISORY" : "COMMUNITY BROADCAST",
+            badgeVariant: isAlert ? "danger" : "info",
+            title: a.title || "Caloocan Health Advisory",
+            date: a.timestamp || "Recent",
+            summary: a.body || "Published by Caloocan City Health & Sanitation Office.",
+            fullBody: a.body || "Published by Caloocan City Health & Sanitation Office.",
+            department: a.department || "Caloocan City Health Office",
+          };
+        });
+        setLiveAnnouncements(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [isQrModalVisible, setIsQrModalVisible] = useState(false);
   const [underDevModal, setUnderDevModal] = useState<{ visible: boolean; serviceName: string }>({
     visible: false,
@@ -1058,7 +1050,7 @@ export function HomeScreen() {
         <View style={[styles.sectionBlock, styles.lastSection]}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: C.textPrimary }]}>
-              City Updates
+              Health &amp; Sanitation Updates
             </Text>
             <TouchableOpacity
               onPress={() => router.push("/(tabs)/notifications")}
@@ -1068,44 +1060,66 @@ export function HomeScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-          {INITIAL_ANNOUNCEMENTS[0] && (
+          {liveAnnouncements.length === 0 ? (
+            <View
+              style={[
+                styles.secondaryRow,
+                { backgroundColor: C.surface, borderColor: C.border },
+              ]}
+            >
+              <View style={styles.secondaryLeft}>
+                <Text style={[styles.secondaryCategory, { color: C.blue }]}>
+                  CITY HEALTH OFFICE
+                </Text>
+                <Text style={[styles.secondaryTitle, { color: C.textPrimary }]}>
+                  No active advisories right now
+                </Text>
+                <Text style={[styles.secondaryDate, { color: C.textSecondary }]}>
+                  Official Caloocan Health &amp; Sanitation updates will appear here.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          {liveAnnouncements[0] && (
             <TouchableOpacity
               style={[
                 styles.featuredCard,
                 { backgroundColor: C.surface, borderColor: C.border },
               ]}
-              onPress={() => setSelectedAnnouncement(INITIAL_ANNOUNCEMENTS[0])}
+              onPress={() => setSelectedAnnouncement(liveAnnouncements[0])}
               activeOpacity={0.85}
             >
               <View style={styles.featuredAccent} />
               <View style={styles.featuredContent}>
                 <View style={styles.featuredTopRow}>
                   <View style={styles.emergencyBadge}>
-                    <Text style={styles.emergencyBadgeText}>EMERGENCY</Text>
+                    <Text style={styles.emergencyBadgeText}>
+                      {liveAnnouncements[0].category}
+                    </Text>
                   </View>
                   <Text
                     style={[styles.featuredDate, { color: C.textSecondary }]}
                   >
-                    10 mins ago
+                    {liveAnnouncements[0].date}
                   </Text>
                 </View>
                 <Text
                   style={[styles.featuredTitle, { color: C.textPrimary }]}
                   numberOfLines={2}
                 >
-                  {INITIAL_ANNOUNCEMENTS[0].title}
+                  {liveAnnouncements[0].title}
                 </Text>
                 <Text
                   style={[styles.featuredSummary, { color: C.textSecondary }]}
                   numberOfLines={2}
                 >
-                  {INITIAL_ANNOUNCEMENTS[0].summary}
+                  {liveAnnouncements[0].summary}
                 </Text>
                 <View style={styles.featuredFooter}>
                   <Text
                     style={[styles.featuredDept, { color: C.textSecondary }]}
                   >
-                    {INITIAL_ANNOUNCEMENTS[0].department}
+                    {liveAnnouncements[0].department}
                   </Text>
                   <View style={styles.readRow}>
                     <Text style={[styles.readText, { color: C.blue }]}>
@@ -1117,29 +1131,29 @@ export function HomeScreen() {
               </View>
             </TouchableOpacity>
           )}
-          {INITIAL_ANNOUNCEMENTS[1] && (
+          {liveAnnouncements[1] && (
             <TouchableOpacity
               style={[
                 styles.secondaryRow,
                 { backgroundColor: C.surface, borderColor: C.border },
               ]}
-              onPress={() => setSelectedAnnouncement(INITIAL_ANNOUNCEMENTS[1])}
+              onPress={() => setSelectedAnnouncement(liveAnnouncements[1])}
               activeOpacity={0.85}
             >
               <View style={styles.secondaryLeft}>
                 <Text style={[styles.secondaryCategory, { color: C.blue }]}>
-                  CITY ANNOUNCEMENT
+                  HEALTH ADVISORY
                 </Text>
                 <Text
                   style={[styles.secondaryTitle, { color: C.textPrimary }]}
                   numberOfLines={1}
                 >
-                  {INITIAL_ANNOUNCEMENTS[1].title}
+                  {liveAnnouncements[1].title}
                 </Text>
                 <Text
                   style={[styles.secondaryDate, { color: C.textSecondary }]}
                 >
-                  {INITIAL_ANNOUNCEMENTS[1].date}
+                  {liveAnnouncements[1].date}
                 </Text>
               </View>
               <IconSymbol

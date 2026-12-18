@@ -155,8 +155,56 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
             <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>
               Issue Type <Text style={styles.required}>*</Text>
             </Text>
-            <View style={[styles.pickerContainer, isDarkMode && { backgroundColor: '#0F172A', borderColor: '#3A506B' }]}>
-              <ThemedPicker value={issueType} onChange={setIssueType} placeholder="Select Issue Category" options={ISSUE_TYPES} isDarkMode={isDarkMode} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {ISSUE_TYPES.map((option) => {
+                const selected = issueType === option;
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    activeOpacity={0.8}
+                    onPress={() => {
+                      setIssueType(option);
+                      setFormError('');
+                    }}
+                    style={{
+                      minHeight: 44,
+                      paddingHorizontal: 14,
+                      paddingVertical: 10,
+                      borderRadius: 10,
+                      borderWidth: 1.5,
+                      borderColor: selected
+                        ? '#176B87'
+                        : isDarkMode
+                          ? '#3A506B'
+                          : '#CBD5E1',
+                      backgroundColor: selected
+                        ? isDarkMode
+                          ? '#0F2942'
+                          : '#EBF5FB'
+                        : isDarkMode
+                          ? '#0F172A'
+                          : '#FFFFFF',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: selected ? '700' : '600',
+                        color: selected
+                          ? isDarkMode
+                            ? '#38BDF8'
+                            : '#176B87'
+                          : isDarkMode
+                            ? '#E2E8F0'
+                            : '#1E293B',
+                      }}
+                    >
+                      {option}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
             <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>
