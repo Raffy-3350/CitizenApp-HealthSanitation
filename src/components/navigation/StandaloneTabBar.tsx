@@ -56,7 +56,7 @@ export function StandaloneTabBar() {
               activeOpacity={0.85}
               style={styles.centerButtonContainer}>
               <View style={[styles.centerCircle, isDarkMode && { borderColor: '#1C2541' }]}>
-                <IconSymbol name="shield.fill" size={28} color="#FFFFFF" />
+                <IconSymbol name="map" size={26} color="#FFFFFF" />
               </View>
               <Text style={[styles.centerLabel, { color }]}>{item.label}</Text>
             </TouchableOpacity>
@@ -132,14 +132,14 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: '#DC2626',
+    backgroundColor: '#176B87',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3.5,
     borderColor: '#FFFFFF',
-    shadowColor: '#DC2626',
+    shadowColor: '#176B87',
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45,
+    shadowOpacity: 0.35,
     shadowRadius: 10,
     elevation: 12,
   },

@@ -5,13 +5,13 @@ import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
-import { BlurView } from "expo-blur";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
+  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -198,28 +198,25 @@ export function BookAppointmentModal({
   return (
     <Modal
       visible={visible}
-      transparent
+      transparent={false}
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
-        <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
+      <SafeAreaView style={{ flex: 1, backgroundColor: isDarkMode ? "#0B132B" : "#F8FAFC" }}>
         <KeyboardAvoidingView
-          style={appointmentStyles.overlay}
+          style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          pointerEvents="box-none"
         >
-          <View style={[appointmentStyles.container, isDarkMode && { backgroundColor: "#1C2541", borderColor: "#3A506B" }]}>
-            <View style={[appointmentStyles.header, isDarkMode && { borderBottomColor: "#3A506B" }]}>
-              <Text style={[appointmentStyles.title, isDarkMode && { color: "#F8FAFC" }]}>Book Appointment</Text>
+          <View style={[appointmentStyles.container, isDarkMode && { backgroundColor: "#0B132B" }]}>
+            <View style={[appointmentStyles.header, isDarkMode && { backgroundColor: "#1C2541", borderBottomColor: "#3A506B" }]}>
               <TouchableOpacity
-                accessibilityLabel="Close appointment form"
+                accessibilityLabel="Go back"
                 onPress={onClose}
                 style={appointmentStyles.closeButton}
               >
-                <Ionicons name="close" size={24} color="#64748B" />
+                <Ionicons name="arrow-back" size={22} color={isDarkMode ? "#F8FAFC" : "#0F172A"} />
               </TouchableOpacity>
+              <Text style={[appointmentStyles.title, isDarkMode && { color: "#F8FAFC" }]}>Book Appointment</Text>
             </View>
 
             <ScrollView
@@ -406,7 +403,7 @@ export function BookAppointmentModal({
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -539,28 +536,25 @@ export function ApplySanitationPermitModal({
   return (
     <Modal
       visible={visible}
-      transparent
+      transparent={false}
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
-        <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-        <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
+      <SafeAreaView style={{ flex: 1, backgroundColor: isDarkMode ? "#0B132B" : "#F8FAFC" }}>
         <KeyboardAvoidingView
-          style={permitStyles.overlay}
+          style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          pointerEvents="box-none"
         >
-          <View style={[permitStyles.container, isDarkMode && { backgroundColor: "#1C2541", borderColor: "#3A506B" }]}>
-            <View style={[permitStyles.header, isDarkMode && { borderBottomColor: "#3A506B" }]}>
-              <Text style={[permitStyles.title, isDarkMode && { color: "#F8FAFC" }]}>Apply Sanitation Permit</Text>
+          <View style={[permitStyles.container, isDarkMode && { backgroundColor: "#0B132B" }]}>
+            <View style={[permitStyles.header, isDarkMode && { backgroundColor: "#1C2541", borderBottomColor: "#3A506B" }]}>
               <TouchableOpacity
-                accessibilityLabel="Close sanitation permit form"
+                accessibilityLabel="Go back"
                 onPress={onClose}
                 style={permitStyles.closeButton}
               >
-                <Ionicons name="close" size={24} color="#64748B" />
+                <Ionicons name="arrow-back" size={22} color={isDarkMode ? "#F8FAFC" : "#0F172A"} />
               </TouchableOpacity>
+              <Text style={[permitStyles.title, isDarkMode && { color: "#F8FAFC" }]}>Apply Sanitation Permit</Text>
             </View>
 
             <ScrollView
@@ -655,7 +649,7 @@ export function ApplySanitationPermitModal({
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -671,37 +665,30 @@ function getDateTimeInputStyle(isDarkMode: boolean) {
     border: `1px solid ${isDarkMode ? "#3A506B" : "#CBD5E1"}`,
     borderRadius: 8,
     fontSize: 13,
-    fontFamily: "inherit",
+    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   } as React.CSSProperties;
 }
 
 const appointmentStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(15, 23, 42, 0.5)",
   },
   container: {
-    maxHeight: "94%",
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    overflow: "hidden",
+    flex: 1,
+    backgroundColor: "#F8FAFC",
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 12,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: "#FFFFFF",
     borderBottomWidth: 1,
     borderBottomColor: "#E2E8F0",
   },
-  title: { color: "#0F172A", fontSize: 20, fontWeight: "800" },
-  closeButton: { padding: 3 },
+  title: { flex: 1, color: "#0F172A", fontSize: 19, fontWeight: "800" },
+  closeButton: { width: 38, height: 38, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   formContent: { padding: 20, paddingBottom: 80 },
   label: { color: "#0F172A", fontSize: 13, fontWeight: "700", marginBottom: 7, marginTop: 13 },
   required: { color: "#F87171" },
@@ -755,30 +742,23 @@ const appointmentStyles = StyleSheet.create({
 const permitStyles = StyleSheet.create({
   overlay: {
     flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(15, 23, 42, 0.5)",
   },
   container: {
-    maxHeight: "94%",
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    overflow: "hidden",
+    flex: 1,
+    backgroundColor: "#F8FAFC",
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 12,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: "#FFFFFF",
     borderBottomWidth: 1,
     borderBottomColor: "#E2E8F0",
   },
-  title: { color: "#1E293B", fontSize: 20, fontWeight: "800" },
-  closeButton: { padding: 3 },
+  title: { flex: 1, color: "#1E293B", fontSize: 19, fontWeight: "800" },
+  closeButton: { width: 38, height: 38, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   formContent: { padding: 20, paddingBottom: 80 },
   label: { color: "#1E293B", fontSize: 13, fontWeight: "700", marginBottom: 7, marginTop: 13 },
   required: { color: "#DC2626" },

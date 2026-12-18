@@ -1039,7 +1039,7 @@ export function HomeScreen() {
             ) : (
               <View style={{ padding: 20, alignItems: "center" }}>
                 <Text style={{ color: C.textSecondary, fontSize: 13 }}>
-                  No recent scholarship activity.
+                  No recent health &amp; sanitation activity.
                 </Text>
               </View>
             )}

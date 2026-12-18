@@ -3,7 +3,6 @@ import { ThemedPicker } from '@/src/components/common/ThemedPicker';
 import { useTheme } from '@/src/context/ThemeContext';
 import { addHealthRecord } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
 import * as Location from 'expo-location';
 import React, { useState } from 'react';
 import {
@@ -11,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
+  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -125,26 +125,23 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
   };
 
   return (
-    <View style={{ flex: 1, justifyContent: 'flex-end' }}>
-      <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-      {onClose ? <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} /> : null}
+    <SafeAreaView style={[styles.fullScreen, isDarkMode && { backgroundColor: '#0B132B' }]}>
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        pointerEvents="box-none"
       >
-        <View style={[styles.container, isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' }]}>
-          <View style={styles.header}>
-            <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>Report Health Issue</Text>
+        <View style={[styles.container, isDarkMode && { backgroundColor: '#0B132B' }]}>
+          <View style={[styles.header, isDarkMode && { backgroundColor: '#1C2541', borderBottomColor: '#3A506B' }]}>
             {onClose ? (
               <TouchableOpacity
-                accessibilityLabel="Close health issue report"
+                accessibilityLabel="Go back"
                 onPress={onClose}
-                style={styles.closeButton}
+                style={styles.backButton}
               >
-                <Ionicons name="close" size={24} color="#64748B" />
+                <Ionicons name="arrow-back" size={22} color={isDarkMode ? '#F8FAFC' : '#0F172A'} />
               </TouchableOpacity>
             ) : null}
+            <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>Report Health Issue</Text>
           </View>
 
           <ScrollView
@@ -284,7 +281,7 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -292,18 +289,18 @@ export function ReportHealthIssueScreen({ visible, onClose }: ReportHealthIssueS
   if (visible === undefined) return <ReportHealthIssueContent onClose={onClose} />;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent={false} animationType="slide" onRequestClose={onClose}>
       <ReportHealthIssueContent onClose={onClose} />
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.5)' },
-  container: { maxHeight: '94%', backgroundColor: '#FFFFFF', borderTopLeftRadius: 22, borderTopRightRadius: 22, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  title: { flex: 1, color: '#1E293B', fontSize: 20, fontWeight: '800' },
-  closeButton: { padding: 3 },
+  fullScreen: { flex: 1, backgroundColor: '#F8FAFC' },
+  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  backButton: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, color: '#1E293B', fontSize: 19, fontWeight: '800' },
   formContent: { padding: 20, paddingBottom: 80 },
   label: { color: '#1E293B', fontSize: 13, fontWeight: '700', marginTop: 13, marginBottom: 7 },
   required: { color: '#DC2626' },

@@ -9,13 +9,13 @@ import {
 } from '@/src/utils/wastewater-fees';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { BlurView } from 'expo-blur';
 import React, { useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
+  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -159,18 +159,16 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
       : scheduleTime || new Date();
 
   return (
-    <View style={{ flex: 1, justifyContent: 'flex-end' }}>
-      <BlurView intensity={35} tint="dark" style={StyleSheet.absoluteFill} />
-      {onClose ? <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} /> : null}
-      <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined} pointerEvents="box-none">
-        <View style={[styles.container, isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' }]}>
-          <View style={styles.header}>
-            <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>Request Wastewater Service</Text>
+    <SafeAreaView style={[styles.fullScreen, isDarkMode && { backgroundColor: '#0B132B' }]}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.container, isDarkMode && { backgroundColor: '#0B132B' }]}>
+          <View style={[styles.header, isDarkMode && { backgroundColor: '#1C2541', borderBottomColor: '#3A506B' }]}>
             {onClose ? (
-              <TouchableOpacity accessibilityLabel="Close wastewater service form" onPress={onClose} style={styles.closeButton}>
-                <Ionicons name="close" size={24} color="#64748B" />
+              <TouchableOpacity accessibilityLabel="Go back" onPress={onClose} style={styles.backButton}>
+                <Ionicons name="arrow-back" size={22} color={isDarkMode ? '#F8FAFC' : '#0F172A'} />
               </TouchableOpacity>
             ) : null}
+            <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>Request Wastewater Service</Text>
           </View>
 
           <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -330,15 +328,23 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
               <Text style={[styles.costLabel, { marginTop: 0 }, isDarkMode && { color: '#F8FAFC' }]}>
                 Municipal Fee Schedule &amp; Order of Payment
               </Text>
-              <Text style={{ fontSize: 12, color: isDarkMode ? '#CBD5E1' : '#475569' }}>
-                Base Fee ({feeBreakdown.category}): {formatPhpAmount(feeBreakdown.baseFee)}
-              </Text>
-              <Text style={{ fontSize: 12, color: isDarkMode ? '#CBD5E1' : '#475569' }}>
-                Municipal Tax (6%): {formatPhpAmount(feeBreakdown.tax)}
-              </Text>
-              <Text style={[styles.costValue, { marginTop: 4 }]}>
-                Total: {formatPhpAmount(feeBreakdown.total)}
-              </Text>
+              {serviceType ? (
+                <>
+                  <Text style={{ fontSize: 12, color: isDarkMode ? '#CBD5E1' : '#475569' }}>
+                    Base Fee ({feeBreakdown.category}): {formatPhpAmount(feeBreakdown.baseFee)}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: isDarkMode ? '#CBD5E1' : '#475569' }}>
+                    Municipal Tax (6%): {formatPhpAmount(feeBreakdown.tax)}
+                  </Text>
+                  <Text style={[styles.costValue, { marginTop: 4 }]}>
+                    Total: {formatPhpAmount(feeBreakdown.total)}
+                  </Text>
+                </>
+              ) : (
+                <Text style={{ fontSize: 12, color: isDarkMode ? '#94A3B8' : '#475569', marginVertical: 4 }}>
+                  Select a wastewater service above to preview the exact municipal fee &amp; 6% tax.
+                </Text>
+              )}
               <Text style={{ fontSize: 11, color: isDarkMode ? '#94A3B8' : '#64748B', lineHeight: 16, marginTop: 4 }}>
                 Order of Payment only — we do not process payments in this app. After submitting, settle your WSR / INV reference via Caloocan City Treasury (revenue.civentral.tech) or City Hall Cashier.
               </Text>
@@ -362,7 +368,7 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -417,7 +423,7 @@ export function RequestWastewaterServiceScreen({ visible, onClose }: RequestWast
   if (visible === undefined) return <RequestWastewaterContent onClose={onClose} />;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent={false} animationType="slide" onRequestClose={onClose}>
       <RequestWastewaterContent onClose={onClose} />
     </Modal>
   );
@@ -433,15 +439,15 @@ const webDateInputStyle = {
   border: '1px solid #CBD5E1',
   borderRadius: 8,
   fontSize: 13,
-  fontFamily: 'inherit',
+  fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
 } as React.CSSProperties;
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.5)' },
-  container: { maxHeight: '94%', backgroundColor: '#FFFFFF', borderTopLeftRadius: 22, borderTopRightRadius: 22, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden' },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
-  title: { flex: 1, color: '#1E293B', fontSize: 20, fontWeight: '800' },
-  closeButton: { padding: 3 },
+  fullScreen: { flex: 1, backgroundColor: '#F8FAFC' },
+  container: { flex: 1, backgroundColor: '#F8FAFC' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  backButton: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  title: { flex: 1, color: '#1E293B', fontSize: 19, fontWeight: '800' },
   formContent: { padding: 20, paddingBottom: 80 },
   label: { color: '#1E293B', fontSize: 13, fontWeight: '700', marginTop: 13, marginBottom: 7 },
   required: { color: '#DC2626' },

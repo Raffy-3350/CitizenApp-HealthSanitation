@@ -197,6 +197,7 @@ export function ThemedPicker({
           border: `1px solid ${isDarkMode ? '#3A506B' : '#CBD5E1'}`,
           borderRadius: 8,
           fontSize: 13,
+          fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
           appearance: 'auto',
         },
       },

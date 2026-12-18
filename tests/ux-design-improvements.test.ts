@@ -122,3 +122,40 @@ test('UX [Full-Screen Immunization Workspace]: /health/immunizations renders ful
     'ImmunizationRecordsScreen should include the standard workspace back button matching other health services'
   );
 });
+
+test('UX [Consistent Tab Bar]: StandaloneTabBar matches CustomTabBar with teal (#176B87) center map button (no red shield)', () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, 'src/components/navigation/StandaloneTabBar.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(src, /#DC2626/, 'StandaloneTabBar must not use red (#DC2626) for center Maps button');
+  assert.doesNotMatch(src, /name="shield\.fill"/, 'StandaloneTabBar must not use shield.fill icon');
+  assert.match(src, /#176B87/, 'StandaloneTabBar center button must use Caloocan Teal (#176B87)');
+  assert.match(src, /name="map"/, 'StandaloneTabBar center button must use map icon');
+});
+
+test('UX [Full-Screen Service Forms]: All 4 service forms render full-screen with back button (no floating BlurView sheets)', () => {
+  for (const rel of [
+    'src/features/services/components/HealthServiceModals.tsx',
+    'src/features/services/RequestWastewaterServiceScreen.tsx',
+    'src/features/services/ReportHealthIssueScreen.tsx',
+  ]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.doesNotMatch(src, /<BlurView/, `${rel} must render full-screen without floating BlurView backdrop`);
+    assert.match(src, /arrow-back|chevron\.left/, `${rel} must use a standard back arrow header instead of floating close X`);
+  }
+});
+
+test('UX [Home Copy & Web Font]: HomeScreen has no scholarship placeholder copy and web selects use sans-serif font', () => {
+  const homeSrc = fs.readFileSync(
+    path.join(ROOT, 'src/features/dashboard/HomeScreen.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(homeSrc, /No recent scholarship activity/, 'HomeScreen must not display leftover scholarship copy');
+
+  const pickerSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/common/ThemedPicker.tsx'),
+    'utf8'
+  );
+  assert.match(pickerSrc, /fontFamily:/, 'ThemedPicker web select must set sans-serif fontFamily');
+});
