@@ -1,3 +1,4 @@
+import { DpaConsentCheckbox } from '@/src/components/common/DpaConsentCheckbox';
 import { ThemedPicker } from '@/src/components/common/ThemedPicker';
 import { addHealthRecord } from '@/src/services/health-records-store';
 import { useTheme } from '@/src/context/ThemeContext';
@@ -31,6 +32,7 @@ export interface RequestWastewaterServiceScreenProps {
 type PickerMode = 'maintenanceDate' | 'scheduleDate' | 'scheduleTime';
 
 const SERVICE_TYPES = CITIZEN_WASTEWATER_SERVICES.map((item) => item.category);
+const BARANGAY_OPTIONS = Array.from({ length: 188 }, (_, i) => `Barangay ${i + 1}`);
 const TANK_SIZES = ['1,000L', '2,000L', '3,000L+ (Commercial)'];
 
 function formatDate(value: Date | null): string {
@@ -72,12 +74,15 @@ function parseTime(value: string): Date | null {
 function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
   const { isDarkMode } = useTheme();
   const [serviceType, setServiceType] = useState('');
+  const [barangay, setBarangay] = useState('');
   const [locationAddress, setLocationAddress] = useState('');
   const [tankSize, setTankSize] = useState('');
   const [maintenanceDate, setMaintenanceDate] = useState<Date | null>(null);
   const [scheduleDate, setScheduleDate] = useState<Date | null>(null);
   const [scheduleTime, setScheduleTime] = useState<Date | null>(null);
   const [pickerMode, setPickerMode] = useState<PickerMode | null>(null);
+  const [dpaAccepted, setDpaAccepted] = useState(false);
+  const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const openPicker = (mode: PickerMode) => setPickerMode(mode);
@@ -97,23 +102,45 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
-    const d = scheduleDate || new Date();
+    if (!serviceType || !locationAddress.trim() || !scheduleDate) {
+      setFormError('Please select a Service Type, Service Location Address, and Preferred Date.');
+      return;
+    }
+    if (!dpaAccepted) {
+      setFormError('Please agree to the Data Privacy Act (RA 10173) Privacy Notice before submitting.');
+      return;
+    }
+    setFormError('');
+    const d = scheduleDate;
     const pad = (n: number) => String(n).padStart(2, '0');
     const localDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const localTime = scheduleTime
+      ? `${pad(scheduleTime.getHours())}:${pad(scheduleTime.getMinutes())}:00`
+      : undefined;
+    const lastMaintText = maintenanceDate
+      ? ` • Last maintenance: ${formatDateInputValue(maintenanceDate)}`
+      : '';
     const chosenService = serviceType || feeBreakdown.category;
 
     setIsSubmitting(true);
     try {
-      await addHealthRecord({
+      const created = await addHealthRecord({
         category: 'WASTEWATER SERVICE',
         title: chosenService,
-        description: `Tank size: ${tankSize || 'Standard'} — Order of Payment generated (${formatPhpAmount(feeBreakdown.total)} incl. 6% tax). Pay at City Treasury.`,
-        address: locationAddress.trim() || 'Caloocan City',
+        description: `Tank size: ${tankSize || 'Standard'}${lastMaintText} — Order of Payment generated (${formatPhpAmount(feeBreakdown.total)} incl. 6% tax). Pay at City Treasury.`,
+        address: locationAddress.trim(),
+        barangay: barangay || undefined,
+        dpaConsentAccepted: true,
         fee: formatPhpAmount(feeBreakdown.total),
         certificateSubject: chosenService,
         certificateType: chosenService,
         certificateDate: localDate,
+        appointmentTime: localTime,
       });
+      Alert.alert(
+        'Order of Payment Generated',
+        `Reference: ${created.id}\nAmount: ${created.fee} (incl. 6% tax). Please settle at City Treasury (revenue.civentral.tech) or City Hall Cashier.`
+      );
       onClose?.();
     } catch (err: any) {
       Alert.alert(
@@ -150,6 +177,11 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
             <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>Service Type <Text style={styles.required}>*</Text></Text>
             <View style={[styles.pickerContainer, isDarkMode && { backgroundColor: '#0F172A', borderColor: '#3A506B' }]}>
               <ThemedPicker value={serviceType} onChange={setServiceType} placeholder="Select Wastewater Service" options={SERVICE_TYPES} isDarkMode={isDarkMode} />
+            </View>
+
+            <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>Barangay</Text>
+            <View style={[styles.pickerContainer, isDarkMode && { backgroundColor: '#0F172A', borderColor: '#3A506B' }]}>
+              <ThemedPicker value={barangay} onChange={setBarangay} placeholder="Select Caloocan Barangay" options={BARANGAY_OPTIONS} isDarkMode={isDarkMode} />
             </View>
 
             <Text style={[styles.label, isDarkMode && { color: '#CBD5E1' }]}>Service Location Address <Text style={styles.required}>*</Text></Text>
@@ -243,6 +275,18 @@ function RequestWastewaterContent({ onClose }: { onClose?: () => void }) {
                 Order of Payment only — we do not process payments in this app. After submitting, settle your WSR / INV reference via Caloocan City Treasury (revenue.civentral.tech) or City Hall Cashier.
               </Text>
             </View>
+
+            <DpaConsentCheckbox
+              checked={dpaAccepted}
+              onToggle={setDpaAccepted}
+              isDarkMode={isDarkMode}
+            />
+
+            {formError ? (
+              <Text style={{ color: '#DC2626', fontSize: 12, fontWeight: '600', marginBottom: 10 }}>
+                {formError}
+              </Text>
+            ) : null}
 
             <TouchableOpacity style={styles.submitButton} onPress={handleSubmit} activeOpacity={0.85}>
               <Text style={styles.submitButtonText}>GENERATE ORDER OF PAYMENT</Text>

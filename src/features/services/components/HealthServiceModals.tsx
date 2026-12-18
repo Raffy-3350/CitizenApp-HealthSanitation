@@ -1,3 +1,4 @@
+import { DpaConsentCheckbox } from "@/src/components/common/DpaConsentCheckbox";
 import { ThemedPicker } from "@/src/components/common/ThemedPicker";
 import { useTheme } from "@/src/context/ThemeContext";
 import { Ionicons } from "@expo/vector-icons";
@@ -80,6 +81,7 @@ export function BookAppointmentModal({
   const [reason, setReason] = useState("");
   const [pickerMode, setPickerMode] = useState<"date" | "time" | null>(null);
   const [appointmentError, setAppointmentError] = useState("");
+  const [dpaAccepted, setDpaAccepted] = useState(false);
   const [healthCenterOptions, setHealthCenterOptions] = useState<string[]>(DEFAULT_HEALTH_CENTERS);
   const [doctorOptions, setDoctorOptions] = useState<string[]>(DEFAULT_DOCTOR_OPTIONS);
   const [doctorDirectory, setDoctorDirectory] = useState<Array<{ id: number; name: string }>>([]);
@@ -137,9 +139,27 @@ export function BookAppointmentModal({
       return;
     }
 
+    const dayOfWeek = appointmentDate.getDay();
+    if (dayOfWeek === 0 || dayOfWeek === 6) {
+      setAppointmentError("Caloocan Health Centers are open Monday to Friday. Please choose a weekday.");
+      return;
+    }
+
     const pad = (n: number) => String(n).padStart(2, "0");
+    const hhmm = `${pad(appointmentTime.getHours())}:${pad(appointmentTime.getMinutes())}`;
+    const inClinicHours = (hhmm >= "08:00" && hhmm <= "12:00") || (hhmm >= "13:00" && hhmm <= "17:00");
+    if (!inClinicHours) {
+      setAppointmentError("Please choose a time within clinic hours (AM: 08:00–12:00, PM: 13:00–17:00).");
+      return;
+    }
+
+    if (!dpaAccepted) {
+      setAppointmentError("Please agree to the Data Privacy Act (RA 10173) Privacy Notice before submitting.");
+      return;
+    }
+
     const localDate = `${appointmentDate.getFullYear()}-${pad(appointmentDate.getMonth() + 1)}-${pad(appointmentDate.getDate())}`;
-    const localTime = `${pad(appointmentTime.getHours())}:${pad(appointmentTime.getMinutes())}:00`;
+    const localTime = `${hhmm}:00`;
 
     const selectedDoctor =
       preferredDoctor && preferredDoctor !== "No Preference"
@@ -149,17 +169,22 @@ export function BookAppointmentModal({
     setAppointmentError("");
     setIsSubmitting(true);
     try {
-      await addHealthRecord({
+      const created = await addHealthRecord({
         category: "APPOINTMENT",
         title: serviceType,
         description: reason.trim() || `Appointment at ${healthCenter}${preferredDoctor ? ` with ${preferredDoctor}` : ""}`,
         address: healthCenter,
         employeeId: selectedDoctor?.id,
+        dpaConsentAccepted: true,
         certificateSubject: serviceType,
         certificateType: healthCenter,
         certificateDate: localDate,
         appointmentTime: localTime,
       });
+      Alert.alert(
+        "Appointment Submitted",
+        `Reference: ${created.id}\nScheduled for ${localDate} at ${hhmm}. Present your QR code at the health center.`
+      );
       onClose();
     } catch (err: any) {
       const msg = err?.message || "Unable to book appointment. Verified citizen account required.";
@@ -305,6 +330,12 @@ export function BookAppointmentModal({
                 textAlignVertical="top"
               />
 
+              <DpaConsentCheckbox
+                checked={dpaAccepted}
+                onToggle={setDpaAccepted}
+                isDarkMode={isDarkMode}
+              />
+
               <TouchableOpacity
                 style={appointmentStyles.submitButton}
                 onPress={handleSubmit}
@@ -399,25 +430,41 @@ export function ApplySanitationPermitModal({
   };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [permitError, setPermitError] = useState("");
+  const [dpaAccepted, setDpaAccepted] = useState(false);
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
+    if (!businessName.trim() || !businessCategory || !businessAddress.trim()) {
+      setPermitError("Please enter your Business Name, Business Category, and Business Address.");
+      return;
+    }
+    if (!dpaAccepted) {
+      setPermitError("Please agree to the Data Privacy Act (RA 10173) Privacy Notice before submitting.");
+      return;
+    }
+    setPermitError("");
     setIsSubmitting(true);
     try {
       const attachedNames = Object.entries(uploadedRequirements)
         .filter(([, file]) => Boolean(file))
         .map(([reqTitle, file]) => `${reqTitle}: ${file?.name}`)
         .join("; ");
-      await addHealthRecord({
+      const created = await addHealthRecord({
         category: "SANITATION PERMIT",
         title: businessName.trim() || "Sanitation Permit Application",
         description:
           `${businessCategory || "Business"} sanitation permit application` +
           (attachedNames ? ` (Requirements: ${attachedNames})` : ""),
         address: businessAddress.trim() || "Caloocan City",
+        dpaConsentAccepted: true,
         certificateSubject: businessName.trim() || "Sanitation Permit",
         certificateType: businessCategory || "Sanitation Establishment",
       });
+      Alert.alert(
+        "Permit Application Submitted",
+        `Reference: ${created.id}\nThe Sanitation Office will review your application and issue your Order of Payment for City Treasury.`
+      );
       onClose();
     } catch (err: any) {
       Alert.alert(
@@ -527,6 +574,16 @@ export function ApplySanitationPermitModal({
               <Text style={[permitStyles.requirementSubtitle, { marginBottom: 12 }, isDarkMode && { color: "#94A3B8" }]}>
                 Permit fees are assessed by the Sanitation Office after review. Once issued, settle your Order of Payment (PRM reference) at City Treasury (revenue.civentral.tech) or the City Hall Cashier — no payment is processed inside this app.
               </Text>
+
+              <DpaConsentCheckbox
+                checked={dpaAccepted}
+                onToggle={setDpaAccepted}
+                isDarkMode={isDarkMode}
+              />
+
+              {permitError ? (
+                <Text style={appointmentStyles.errorText}>{permitError}</Text>
+              ) : null}
 
               <TouchableOpacity
                 style={permitStyles.submitButton}

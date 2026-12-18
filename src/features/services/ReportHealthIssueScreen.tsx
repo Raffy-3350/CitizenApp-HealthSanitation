@@ -1,3 +1,4 @@
+import { DpaConsentCheckbox } from '@/src/components/common/DpaConsentCheckbox';
 import { ThemedPicker } from '@/src/components/common/ThemedPicker';
 import { useTheme } from '@/src/context/ThemeContext';
 import { addHealthRecord } from '@/src/services/health-records-store';
@@ -42,7 +43,8 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
   const [locatingGps, setLocatingGps] = useState(false);
   const [description, setDescription] = useState('');
   const [urgency, setUrgency] = useState<UrgencyLevel>('Normal');
-  const [attachment, setAttachment] = useState<string | null>(null);
+  const [dpaAccepted, setDpaAccepted] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const handleUseGps = async () => {
     if (locatingGps) return;
@@ -85,17 +87,32 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
+    if (!issueType || !barangay || !incidentLocation.trim() || !description.trim()) {
+      setFormError('Please complete Issue Type, Barangay, Incident Location, and Description.');
+      return;
+    }
+    if (!dpaAccepted) {
+      setFormError('Please agree to the Data Privacy Act (RA 10173) Privacy Notice before submitting.');
+      return;
+    }
+    setFormError('');
     setIsSubmitting(true);
     try {
-      await addHealthRecord({
+      const created = await addHealthRecord({
         category: 'FILED REPORT',
-        title: issueType || 'Health & Sanitation Report',
-        description: description.trim() || `Priority: ${urgency} — reported to Caloocan Health & Sanitation`,
-        address: incidentLocation.trim() || barangay || 'Caloocan City',
-        barangay: barangay || undefined,
-        certificateSubject: issueType || 'Community Health Report',
+        title: issueType,
+        description: description.trim(),
+        address: incidentLocation.trim(),
+        barangay,
+        severity: urgency,
+        dpaConsentAccepted: true,
+        certificateSubject: issueType,
         certificateType: 'Caloocan Health & Sanitation Team',
       });
+      Alert.alert(
+        'Health Report Submitted',
+        `Reference: ${created.id}\nYour report for ${barangay} has been forwarded to Caloocan Health Surveillance.`
+      );
       onClose?.();
     } catch (err: any) {
       Alert.alert(
@@ -183,27 +200,6 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
               textAlignVertical="top"
             />
 
-            <Text style={[styles.sectionHeader, isDarkMode && { color: '#F8FAFC' }]}>Attach Photo (Optional)</Text>
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                style={[styles.attachmentButton, isDarkMode && { backgroundColor: '#334155' }]}
-                onPress={() => setAttachment('Photo selected')}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="camera-outline" size={19} color="#0EA5E9" />
-                <Text style={[styles.actionText, isDarkMode && { color: '#F8FAFC' }]}>Take Photo</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.attachmentButton, isDarkMode && { backgroundColor: '#334155' }]}
-                onPress={() => setAttachment('File selected')}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="cloud-upload-outline" size={19} color="#0EA5E9" />
-                <Text style={[styles.actionText, isDarkMode && { color: '#F8FAFC' }]}>Upload File</Text>
-              </TouchableOpacity>
-            </View>
-            {attachment ? <Text style={styles.attachmentStatus}>{attachment}</Text> : null}
-
             <Text style={[styles.sectionHeader, isDarkMode && { color: '#F8FAFC' }]}>Urgency Level</Text>
             <View style={styles.urgencyRow}>
               {URGENCY_LEVELS.map((level) => {
@@ -221,6 +217,18 @@ function ReportHealthIssueContent({ onClose }: { onClose?: () => void }) {
                 );
               })}
             </View>
+
+            <DpaConsentCheckbox
+              checked={dpaAccepted}
+              onToggle={setDpaAccepted}
+              isDarkMode={isDarkMode}
+            />
+
+            {formError ? (
+              <Text style={{ color: '#DC2626', fontSize: 12, fontWeight: '600', marginTop: 12 }}>
+                {formError}
+              </Text>
+            ) : null}
 
             <TouchableOpacity style={styles.submitButton} onPress={handleSubmit} activeOpacity={0.85}>
               <Text style={styles.submitButtonText}>SUBMIT HEALTH REPORT</Text>

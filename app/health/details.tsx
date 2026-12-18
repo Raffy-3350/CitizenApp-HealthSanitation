@@ -143,8 +143,8 @@ export default function HealthTransactionDetailsRoute() {
               >
                 <Ionicons name="qr-code-outline" size={44} color={record.color} />
               </View>
-              <Text style={[styles.qrCodeText, { color: record.color }]}>
-                VERIFIED - {record.qrId}
+              <Text style={[styles.qrCodeText, { color: record.statusColor }]}>
+                {record.status.toUpperCase()} - {record.qrId}
               </Text>
               <Text style={[styles.qrHint, dm && { color: '#CBD5E1' }]}>
                 {record.certificateHint}
@@ -167,7 +167,14 @@ export default function HealthTransactionDetailsRoute() {
                 </Text>
               </View>
               <View style={[styles.detailRow, dm && { borderBottomColor: '#3A506B' }]}>
-                <Text style={styles.detailLabel}>Fee Paid:</Text>
+                <Text style={styles.detailLabel}>
+                  {/paid via city treasury/i.test(record.certificateHint || '')
+                    ? 'Fee Paid:'
+                    : record.category === 'WASTEWATER SERVICE' ||
+                        record.category === 'SANITATION PERMIT'
+                      ? 'Order of Payment:'
+                      : 'Service Fee:'}
+                </Text>
                 <Text style={[styles.detailValue, dm && { color: '#F8FAFC' }]}>
                   {record.fee}
                 </Text>

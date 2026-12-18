@@ -16,6 +16,7 @@ const SERVICE_ROUTES: Record<string, string> = {
   "PERMIT APPLICATION": "/health/permits",
   "SANITATION SERVICE": "/health/wastewater",
   "CITIZEN REPORT": "/health/reports",
+  "IMMUNIZATION & NUTRITION": "/health/immunizations",
 };
 
 interface Service {
@@ -59,6 +60,14 @@ const SERVICES: Service[] = [
     actionText: "Create Report",
     icon: "flag-outline",
     color: "#FBBF24",
+  },
+  {
+    title: "Immunization & Nutrition Records",
+    description: "View vaccination logs, child growth & nutrition tracking, and active health drives.",
+    category: "IMMUNIZATION & NUTRITION",
+    actionText: "View Records",
+    icon: "medkit-outline",
+    color: "#F59E0B",
   },
 ];
 

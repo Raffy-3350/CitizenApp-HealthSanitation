@@ -101,6 +101,11 @@ function createSupabaseRestRepo(
           .map((code: string) => encodeURIComponent(code))
           .join(',');
         if (reqIds) {
+          const orNotesFilter = serviceRequests
+            .map((sr: any) => String(sr.request_id || '').trim())
+            .filter(Boolean)
+            .map((code: string) => `service_id.eq.${encodeURIComponent(code)},notes.ilike.*${encodeURIComponent(code)}*`)
+            .join(',');
           [wastewaterInvoices, maintenanceRecords] = await Promise.all([
             selectRows(
               'wastewater_invoices',
@@ -108,7 +113,7 @@ function createSupabaseRestRepo(
             ).catch(() => []),
             selectRows(
               'maintenance_records',
-              `service_id=in.(${reqIds})&order=scheduled_date.desc`
+              `or=(${orNotesFilter})&order=scheduled_date.desc&limit=50`
             ).catch(() => []),
           ]);
         }
@@ -263,6 +268,7 @@ function createSupabaseRestRepo(
     createServiceRequest: (row) => insertRow('service_requests', row),
     createWastewaterInvoice: (row) => insertRow('wastewater_invoices', row),
     createFiledReport: (row) => insertRow('surveillance_cases', row),
+    createConsentLog: (row) => insertRow('consent_logs', row),
   };
 }
 

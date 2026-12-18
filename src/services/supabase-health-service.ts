@@ -36,6 +36,8 @@ export interface NewHealthRecordInput {
   address: string;
   barangay?: string;
   employeeId?: number;
+  severity?: 'Low' | 'Moderate' | 'High' | 'Normal' | 'Urgent' | 'Emergency';
+  dpaConsentAccepted?: boolean;
   fee?: string;
   status?: string;
   certificateSubject?: string;

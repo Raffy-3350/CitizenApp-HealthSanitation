@@ -1,8 +1,11 @@
 import { useTheme } from '@/src/context/ThemeContext';
+import { HealthTransaction, useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
-import React, { useMemo, useState } from 'react';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   SafeAreaView,
   ScrollView,
@@ -18,61 +21,60 @@ export interface TrackRequestsScreenProps {
   onClose?: () => void;
 }
 
-type RequestType = 'Sanitation Permit' | 'Wastewater Service';
-type RequestStatus = 'Under Review' | 'Expired' | 'Pending Assignment';
-
-type RequestItem = {
-  id: string;
-  type: RequestType;
-  status: RequestStatus;
-  title: string;
-  location: string;
-  date: string;
-  detail: string;
-};
-
 const FILTERS = ['All Requests', 'Appointments', 'Permits', 'Wastewater', 'Health'] as const;
 
-const REQUESTS: RequestItem[] = [
-  { id: 'SP-1042', type: 'Sanitation Permit', status: 'Under Review', title: "Pedro's Fresh Eatery", location: 'Food Establishment (Eatery)', date: 'July 15, 2026', detail: 'Status Detail: Site Inspection Scheduling' },
-  { id: 'SP-1038', type: 'Sanitation Permit', status: 'Expired', title: 'Pedro Water Refilling Station', location: 'Water Refilling Station', date: 'June 10, 2025', detail: 'Status Detail: Site Inspection Scheduling' },
-  { id: 'WW-201', type: 'Wastewater Service', status: 'Pending Assignment', title: 'Septic Tank Desludging & Cleaning', location: '123 Sampaguita St, Brgy. 7', date: 'July 25, 2026 (10:00 AM - 12:00 PM)', detail: 'Status Detail: Cost: ₱1,200.00' },
-];
-
-const STATUS_CONFIG: Record<RequestStatus, { color: string; background: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  'Under Review': { color: '#D97706', background: '#FEF3C7', icon: 'time-outline' },
-  'Pending Assignment': { color: '#CA8A04', background: '#FEF9C3', icon: 'time-outline' },
-  Expired: { color: '#DC2626', background: '#FEE2E2', icon: 'alert-circle' },
-};
-
-function matchesFilter(request: RequestItem, filter: (typeof FILTERS)[number]): boolean {
+function matchesFilter(request: HealthTransaction, filter: (typeof FILTERS)[number]): boolean {
   switch (filter) {
     case 'Appointments':
-      return false;
+      return request.category === 'APPOINTMENT';
     case 'Permits':
-      return request.type === 'Sanitation Permit';
+      return request.category === 'SANITATION PERMIT';
     case 'Wastewater':
-      return request.type === 'Wastewater Service';
+      return request.category === 'WASTEWATER SERVICE';
     case 'Health':
-      return false;
+      return request.category === 'FILED REPORT' || request.category === 'IMMUNIZATION RECORD';
     default:
       return true;
   }
 }
 
+function getStatusVisual(status: string, statusColor: string): {
+  color: string;
+  background: string;
+  icon: keyof typeof Ionicons.glyphMap;
+} {
+  const s = status.toLowerCase();
+  if (s.includes('verified') || s.includes('approved') || s.includes('completed')) {
+    return { color: statusColor || '#059669', background: '#D1FAE5', icon: 'checkmark-circle' };
+  }
+  if (s.includes('rejected') || s.includes('expired')) {
+    return { color: statusColor || '#DC2626', background: '#FEE2E2', icon: 'alert-circle' };
+  }
+  return { color: statusColor || '#D97706', background: '#FEF3C7', icon: 'time-outline' };
+}
+
 function TrackRequestsContent({ onClose }: { onClose?: () => void }) {
   const { isDarkMode } = useTheme();
+  const router = useRouter();
+  const { records, loading, refresh } = useHealthRecordsState();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<(typeof FILTERS)[number]>('All Requests');
 
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
   const visibleRequests = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return REQUESTS.filter((request) => {
-      const matchesSearch = !query || [request.id, request.type, request.title, request.location, request.detail]
-        .some((value) => value.toLowerCase().includes(query));
+    return records.filter((request) => {
+      const matchesSearch =
+        !query ||
+        [request.id, request.category, request.title, request.address, request.description]
+          .filter(Boolean)
+          .some((value) => String(value).toLowerCase().includes(query));
       return matchesFilter(request, activeFilter) && matchesSearch;
     });
-  }, [activeFilter, searchQuery]);
+  }, [records, activeFilter, searchQuery]);
 
   return (
     <SafeAreaView style={[styles.container, isDarkMode && { backgroundColor: '#0B132B' }]}>
@@ -82,9 +84,11 @@ function TrackRequestsContent({ onClose }: { onClose?: () => void }) {
             <Text style={[styles.title, isDarkMode && { color: '#F8FAFC' }]}>Track Requests</Text>
             <Text style={[styles.subtitle, isDarkMode && { color: '#CBD5E1' }]}>Real-time tracking for all your applications</Text>
           </View>
-          <TouchableOpacity accessibilityLabel="Close track requests" onPress={onClose} style={styles.closeButton}>
-            <Ionicons name="close" size={24} color="#64748B" />
-          </TouchableOpacity>
+          {onClose ? (
+            <TouchableOpacity accessibilityLabel="Close track requests" onPress={onClose} style={styles.closeButton}>
+              <Ionicons name="close" size={24} color="#64748B" />
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         <View style={[styles.searchBar, isDarkMode && { backgroundColor: '#1C2541' }]}>
@@ -93,7 +97,7 @@ function TrackRequestsContent({ onClose }: { onClose?: () => void }) {
             style={[styles.searchInput, isDarkMode && { color: '#F8FAFC' }]}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search by ID or keyword (e.g. SP-1042)..."
+            placeholder="Search by reference ID or keyword..."
             placeholderTextColor="#64748B"
           />
           {searchQuery ? (
@@ -120,32 +124,54 @@ function TrackRequestsContent({ onClose }: { onClose?: () => void }) {
         </ScrollView>
 
         <View style={styles.requestList}>
-          {visibleRequests.length ? visibleRequests.map((request) => {
-            const status = STATUS_CONFIG[request.status];
-            return (
-              <TouchableOpacity key={request.id} style={[styles.requestCard, isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' }]} activeOpacity={0.85} onPress={() => console.log('Request selected:', request.id)}>
-                <View style={styles.cardTopRow}>
-                  <View style={styles.requestMeta}>
-                    <Text style={styles.requestId}>{request.id}</Text>
-                    <Text style={styles.metaSeparator}>•</Text>
-                    <Text style={styles.requestType}>{request.type}</Text>
-                  </View>
-                  <View style={[styles.statusBadge, { backgroundColor: status.background }]}>
-                    <Ionicons name={status.icon} size={14} color={status.color} />
-                    <Text style={[styles.statusText, { color: status.color }]}>{request.status}</Text>
-                  </View>
-                </View>
-                <Text style={[styles.requestTitle, isDarkMode && { color: '#F8FAFC' }]}>{request.title}</Text>
-                <Text style={[styles.requestDetail, isDarkMode && { color: '#CBD5E1' }]}>{request.location}</Text>
-                <Text style={[styles.requestDetail, isDarkMode && { color: '#CBD5E1' }]}>{request.date}</Text>
-                <Text style={[styles.statusDetail, isDarkMode && { color: '#CBD5E1', borderTopColor: '#334155' }]}>{request.detail}</Text>
-              </TouchableOpacity>
-            );
-          }) : (
+          {loading && visibleRequests.length === 0 ? (
             <View style={styles.emptyState}>
-              <Ionicons name="search-outline" size={28} color="#94A3B8" />
+              <ActivityIndicator size="small" color="#0EA5E9" />
+              <Text style={[styles.emptyText, isDarkMode && { color: '#94A3B8' }]}>Loading your verified requests...</Text>
+            </View>
+          ) : visibleRequests.length ? (
+            visibleRequests.map((request) => {
+              const status = getStatusVisual(request.status, request.statusColor);
+              return (
+                <TouchableOpacity
+                  key={request.id}
+                  style={[styles.requestCard, isDarkMode && { backgroundColor: '#1C2541', borderColor: '#3A506B' }]}
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    onClose?.();
+                    router.push({
+                      pathname: '/health/details',
+                      params: { id: request.id, category: request.category },
+                    } as any);
+                  }}
+                >
+                  <View style={styles.cardTopRow}>
+                    <View style={styles.requestMeta}>
+                      <Text style={styles.requestId}>{request.id}</Text>
+                      <Text style={styles.metaSeparator}>•</Text>
+                      <Text style={styles.requestType}>{request.category}</Text>
+                    </View>
+                    <View style={[styles.statusBadge, { backgroundColor: status.background }]}>
+                      <Ionicons name={status.icon} size={14} color={status.color} />
+                      <Text style={[styles.statusText, { color: status.color }]}>{request.status}</Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.requestTitle, isDarkMode && { color: '#F8FAFC' }]}>{request.title}</Text>
+                  <Text style={[styles.requestDetail, isDarkMode && { color: '#CBD5E1' }]}>{request.address}</Text>
+                  <Text style={[styles.requestDetail, isDarkMode && { color: '#CBD5E1' }]}>{request.certificateDate}</Text>
+                  <Text style={[styles.statusDetail, isDarkMode && { color: '#CBD5E1', borderTopColor: '#334155' }]}>
+                    {request.certificateHint || request.description}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons name="document-text-outline" size={28} color="#94A3B8" />
               <Text style={[styles.emptyTitle, isDarkMode && { color: '#F8FAFC' }]}>No requests found</Text>
-              <Text style={[styles.emptyText, isDarkMode && { color: '#94A3B8' }]}>Try another search or filter.</Text>
+              <Text style={[styles.emptyText, isDarkMode && { color: '#94A3B8' }]}>
+                Your verified Health &amp; Sanitation submissions will appear here.
+              </Text>
             </View>
           )}
         </View>
@@ -203,5 +229,5 @@ const styles = StyleSheet.create({
   statusDetail: { color: '#64748B', fontSize: 11, marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
   emptyState: { alignItems: 'center', paddingVertical: 40 },
   emptyTitle: { color: '#1E293B', fontSize: 15, fontWeight: '800', marginTop: 10 },
-  emptyText: { color: '#64748B', fontSize: 12, marginTop: 4 },
+  emptyText: { color: '#64748B', fontSize: 12, marginTop: 4, textAlign: 'center' },
 });

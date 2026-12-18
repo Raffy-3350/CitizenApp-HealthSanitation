@@ -84,6 +84,7 @@ export interface CitizenHealthRepository {
   createServiceRequest(row: Record<string, any>): Promise<any>;
   createWastewaterInvoice?(row: Record<string, any>): Promise<any>;
   createFiledReport(row: Record<string, any>): Promise<any>;
+  createConsentLog?(row: Record<string, any>): Promise<any>;
 }
 
 export interface CitizenHealthRateLimitConfig {
@@ -759,6 +760,11 @@ function normalizeTime(value?: string): string {
   return '09:00:00';
 }
 
+function isWithinClinicHours(hhmmss: string): boolean {
+  const hhmm = hhmmss.slice(0, 5);
+  return (hhmm >= '08:00' && hhmm <= '12:00') || (hhmm >= '13:00' && hhmm <= '17:00');
+}
+
 async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Response> {
   const bundle: PublicHealthDataBundle = deps.repo.listPublicData
     ? await deps.repo.listPublicData()
@@ -1160,6 +1166,10 @@ export async function handleCitizenHealthRequest(
         if (svcKey && !maintenanceByServiceId.has(svcKey)) {
           maintenanceByServiceId.set(svcKey, m);
         }
+        const notesMatch = String(m?.notes || '').match(/\b(WSR-[A-Z0-9-]+)\b/i);
+        if (notesMatch?.[1] && !maintenanceByServiceId.has(notesMatch[1].toUpperCase())) {
+          maintenanceByServiceId.set(notesMatch[1].toUpperCase(), m);
+        }
       }
       const records: NormalizedHealthTransaction[] = [
         ...bundle.appointments.map(mapAppointmentRow),
@@ -1169,7 +1179,7 @@ export async function handleCitizenHealthRequest(
           return mapServiceRequestRow(
             sr,
             invoiceByRequestId.get(reqId),
-            maintenanceByServiceId.get(reqId)
+            maintenanceByServiceId.get(reqId) || maintenanceByServiceId.get(reqId.toUpperCase())
           );
         }),
         ...bundle.immunizations.map(mapImmunizationRow),
@@ -1216,7 +1226,34 @@ export async function handleCitizenHealthRequest(
         );
       }
 
+      const recordDpaConsent = async (subjectType: 'patient' | 'applicant') => {
+        if (body.dpaConsentAccepted !== true || !deps.repo.createConsentLog) return;
+        await deps.repo
+          .createConsentLog({
+            subject_id: `PAT-CTZ-${citizen.citizen_user_id}`,
+            subject_type: subjectType,
+            consent_type: 'registration_terms_dpa',
+            consent_version: '1.0',
+            user_agent: req.headers.get('user-agent') || 'CitizenApp-HealthSanitation',
+            status: 'active',
+            consented_at: new Date().toISOString(),
+          })
+          .catch(() => null);
+      };
+
       if (category === 'APPOINTMENT') {
+        const normalizedTime = normalizeTime(body.appointmentTime);
+        if (!isWithinClinicHours(normalizedTime)) {
+          return jsonResponse(
+            {
+              status: 'error',
+              code: 'OUTSIDE_CLINIC_HOURS',
+              message:
+                'Appointment time must fall within clinic hours (AM: 08:00–12:00, PM: 13:00–17:00).',
+            },
+            422
+          );
+        }
         const requestedEmpId = Number(body.employeeId);
         const employeeId =
           Number.isFinite(requestedEmpId) && requestedEmpId > 0
@@ -1240,11 +1277,12 @@ export async function handleCitizenHealthRequest(
           citizen_user_id: citizen.citizen_user_id,
           service_type: title,
           appointment_date: normalizeDate(body.certificateDate),
-          appointment_time: normalizeTime(body.appointmentTime),
+          appointment_time: normalizedTime,
           status: 'pending',
           priority: 'medium',
           notes: description || `Requested via Citizen App (${address})`,
         });
+        await recordDpaConsent('patient');
         return jsonResponse({ status: 'success', record: mapAppointmentRow(created) }, 201);
       }
 
@@ -1264,6 +1302,7 @@ export async function handleCitizenHealthRequest(
           status: 'pending',
           notes: description || 'Submitted via Citizen App',
         });
+        await recordDpaConsent('applicant');
         return jsonResponse({ status: 'success', record: mapPermitRow(created) }, 201);
       }
 
@@ -1271,14 +1310,19 @@ export async function handleCitizenHealthRequest(
         const requestCode = makeCode('WSR');
         const rawCategory = String(body.certificateType || title || 'Desludging (Residential)');
         const feeInfo = resolveWastewaterFee(rawCategory);
+        const explicitBarangay = String(body.barangay || '').trim();
+        const preferredTime = body.appointmentTime
+          ? normalizeTime(String(body.appointmentTime))
+          : undefined;
         const created = await deps.repo.createServiceRequest({
           request_id: requestCode,
           citizen_user_id: citizen.citizen_user_id,
           owner_name: citizen.full_name,
           address,
-          barangay: citizen.barangay,
+          barangay: explicitBarangay || citizen.barangay,
           service_type: mapServiceTypeToDb(rawCategory),
           preferred_date: normalizeDate(body.certificateDate),
+          ...(preferredTime ? { preferred_time: preferredTime } : {}),
           status: 'pending',
           priority: 'medium',
           notes: description || title,
@@ -1304,6 +1348,7 @@ export async function handleCitizenHealthRequest(
             .catch(() => null);
         }
 
+        await recordDpaConsent('applicant');
         return jsonResponse(
           {
             status: 'success',
@@ -1323,6 +1368,13 @@ export async function handleCitizenHealthRequest(
 
       if (category === 'FILED REPORT') {
         const explicitBarangay = String(body.barangay || '').trim();
+        const rawSev = String(body.severity || '').trim().toLowerCase();
+        const mappedSeverity =
+          rawSev === 'emergency' || rawSev === 'critical' || rawSev === 'high'
+            ? 'High'
+            : rawSev === 'normal' || rawSev === 'low'
+              ? 'Low'
+              : 'Moderate';
         const created = await deps.repo.createFiledReport({
           case_code: makeCode('CASE'),
           citizen_user_id: citizen.citizen_user_id,
@@ -1337,9 +1389,10 @@ export async function handleCitizenHealthRequest(
           onset_date: normalizeDate(body.certificateDate),
           reporting_facility: 'Citizen App',
           status: 'Suspected',
-          severity: 'Moderate',
+          severity: mappedSeverity,
           reported_by: citizen.full_name,
         });
+        await recordDpaConsent('patient');
         return jsonResponse({ status: 'success', record: mapReportRow(created) }, 201);
       }
 
