@@ -147,6 +147,10 @@ test('FR/NFR [DPA Consent Backend]: POST /records records active RA 10173 consen
   assert.equal(loggedConsents[0].subject_id, 'PAT-CTZ-102');
   assert.equal(loggedConsents[0].consent_type, 'registration_terms_dpa');
   assert.equal(loggedConsents[0].status, 'active');
+  assert.ok(
+    typeof loggedConsents[0].ip_address === 'string' && loggedConsents[0].ip_address.length > 0,
+    'consent_logs.ip_address has a NOT NULL constraint in Postgres and must always be populated'
+  );
 });
 
 test('FR/NFR [DPA Consent UI]: DpaConsentCheckbox exists (unchecked by default) and is wired into all 4 service submission forms', () => {

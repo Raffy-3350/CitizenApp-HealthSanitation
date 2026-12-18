@@ -1228,12 +1228,18 @@ export async function handleCitizenHealthRequest(
 
       const recordDpaConsent = async (subjectType: 'patient' | 'applicant') => {
         if (body.dpaConsentAccepted !== true || !deps.repo.createConsentLog) return;
+        const clientIp =
+          req.headers.get('cf-connecting-ip')?.trim() ||
+          req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+          req.headers.get('x-real-ip')?.trim() ||
+          '0.0.0.0';
         await deps.repo
           .createConsentLog({
             subject_id: `PAT-CTZ-${citizen.citizen_user_id}`,
             subject_type: subjectType,
             consent_type: 'registration_terms_dpa',
             consent_version: '1.0',
+            ip_address: clientIp,
             user_agent: req.headers.get('user-agent') || 'CitizenApp-HealthSanitation',
             status: 'active',
             consented_at: new Date().toISOString(),
