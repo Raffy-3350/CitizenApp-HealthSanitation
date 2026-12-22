@@ -642,7 +642,7 @@ test('GET /public-data matches Capstone 180-day window, uses barangays lat/lng c
   assert.equal(brgy171.longitude, 121.0372);
 });
 
-test('GET /public-data uses canonical 193 Caloocan barangay centroids when barangays table is empty and merges anonymized consultation cases', async () => {
+test('GET /public-data uses canonical 193 Caloocan barangay centroids when barangays table is empty and excludes clinical consultations', async () => {
   const recentDate = new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10);
 
   const { deps } = createMockDeps({
@@ -676,10 +676,9 @@ test('GET /public-data uses canonical 193 Caloocan barangay centroids when baran
   assert.equal(res.status, 200);
   const body = await res.json();
 
-  // San Jose is unmapped (not one of Caloocan's 193 barangays) -> excluded
-  // Routine Checkup is not a communicable disease -> excluded
-  // Barangay 1 (Dengue Fever) + Barangay 82 (Influenza from consultation) -> 2 clusters
-  assert.equal(body.surveillance_summary.length, 2);
+  // Unknown Out-of-City Town is unmapped (not one of Caloocan's 193 barangays) -> excluded
+  // Clinical consultations are intentionally excluded from unauthenticated /public-data for PII security
+  assert.equal(body.surveillance_summary.length, 1);
 
   const brgy1 = body.surveillance_summary.find((s: any) => s.barangay === 'Barangay 1');
   assert.ok(brgy1);
@@ -687,10 +686,7 @@ test('GET /public-data uses canonical 193 Caloocan barangay centroids when baran
   assert.equal(brgy1.longitude, 120.9732);
 
   const brgy82 = body.surveillance_summary.find((s: any) => s.barangay === 'Barangay 82');
-  assert.ok(brgy82, 'must include anonymized Influenza consultation mapped to Barangay 82');
-  assert.equal(brgy82.disease, 'Influenza');
-  assert.equal(brgy82.latitude, 14.6615);
-  assert.equal(brgy82.longitude, 120.9798);
+  assert.equal(brgy82, undefined, 'must not expose clinical consultations via unauthenticated /public-data');
 });
 
 test('GET /wellness returns verified citizen own immunizations, nutrition assessments, growth measurements, and vaccination drives', async () => {

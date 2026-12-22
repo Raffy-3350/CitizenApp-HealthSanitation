@@ -30,6 +30,9 @@ export interface NormalizedHealthTransaction {
   certificateDateLabel: string;
   certificateDate: string;
   createdAt?: string;
+  paid?: boolean;
+  rejectionReason?: string | null;
+  inspectionDate?: string | null;
 }
 
 export interface VerifiedCitizenIdentity {
@@ -61,8 +64,6 @@ export interface PublicHealthDataBundle {
   surveillanceCases: any[];
   announcements: any[];
   barangays?: any[];
-  consultations?: any[];
-  patientBarangays?: any[];
 }
 
 export interface OwnedWellnessBundle {
@@ -254,6 +255,9 @@ function mapPermitRow(row: any): NormalizedHealthTransaction {
     certificateDateLabel: row.approved_date ? 'Issued Date' : 'Submitted Date',
     certificateDate: row.approved_date || normalizeDate(row.created_at),
     createdAt: row.created_at,
+    paid: isPaid,
+    rejectionReason: row.rejection_reason ? String(row.rejection_reason).trim() : null,
+    inspectionDate: row.inspection_date ? String(row.inspection_date) : null,
   };
 }
 
@@ -810,7 +814,6 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
     Array.isArray(bundle.barangays) && bundle.barangays.length > 0
       ? bundle.barangays
       : CALOOCAN_BARANGAYS;
-  const hasBarangayTable = barangayRows.length > 0;
   const barangayByNo = new Map<number, { name: string; lat: number; lng: number; landmark: string }>();
   for (const b of barangayRows) {
     const no = Number(b?.barangay_no || 0);
@@ -826,35 +829,8 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
     }
   }
 
-  const DISEASE_KEYWORDS: Record<string, string[]> = {
-    'Dengue': ['dengue', 'dhf', 'denv', 'breakbone', 'dengue fever', 'severe dengue', 'dengue with warning'],
-    'Influenza': ['influenza', 'flu', 'acute respiratory infection', 'ari', 'ili', 'pneumonia', 'bronchitis'],
-    'Leptospirosis': ['leptospirosis', 'lepto', 'weil', 'rat urine', 'flood contact fever'],
-    'Measles': ['measles', 'tigdas', 'rubeola', 'rubella', 'german measles'],
-    'Acute Gastroenteritis': ['gastroenteritis', 'age', 'acute watery diarrhea', 'severe diarrhea', 'cholera', 'typhoid', 'food poisoning', 'diarrhea'],
-    'Tuberculosis': ['tuberculosis', 'ptb', 'pulmonary tuberculosis', 'koch', 'tb active'],
-    'Covid-19': ['covid', 'covid-19', 'sars-cov-2', 'coronavirus'],
-  };
-
-  function classifyConsultationDisease(diagnosis?: string, symptoms?: string): string | null {
-    const text = `${diagnosis || ''} ${symptoms || ''}`.toLowerCase().trim();
-    if (!text) return null;
-    for (const [label, keywords] of Object.entries(DISEASE_KEYWORDS)) {
-      for (const kw of keywords) {
-        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (new RegExp(`\\b${escaped}\\b`, 'i').test(text)) {
-          return label;
-        }
-      }
-    }
-    return null;
-  }
-
-  function resolveBarangayCentroid(rawBrgy: string): { name: string; lat?: number; lng?: number } | null {
-    const trimmed = rawBrgy.trim();
-    if (!hasBarangayTable) {
-      return { name: trimmed || 'Caloocan City' };
-    }
+  const resolveBarangayCentroid = (rawBrgy: string): { name: string; lat?: number; lng?: number } | null => {
+    const trimmed = String(rawBrgy || '').trim();
     if (!trimmed) return null;
     const digits = trimmed.replace(/\D/g, '');
     const num = digits ? Number(digits) : 0;
@@ -864,31 +840,14 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
     }
     const lower = trimmed.toLowerCase();
     for (const meta of barangayByNo.values()) {
-      if (
-        meta.name.toLowerCase().includes(lower) ||
-        (meta.landmark && meta.landmark.includes(lower))
-      ) {
+      if (meta.name.toLowerCase().includes(lower) || meta.landmark.includes(lower)) {
         return { name: meta.name, lat: meta.lat, lng: meta.lng };
       }
     }
     return null;
-  }
+  };
 
-  const patientBarangayMap = new Map<number, string>();
-  for (const p of bundle.patientBarangays || []) {
-    const pid = Number(p?.id || 0);
-    if (pid > 0 && p?.barangay) {
-      patientBarangayMap.set(pid, String(p.barangay));
-    }
-  }
-
-  const unifiedRows: Array<{
-    disease: string;
-    barangay: string;
-    severity?: string;
-    status?: string;
-    rawDate?: string;
-  }> = [];
+  const unifiedRows: { disease: string; barangay: string; severity?: string; status?: string; rawDate?: string }[] = [];
 
   for (const row of bundle.surveillanceCases || []) {
     const disease = String(row?.disease || '').trim();
@@ -899,20 +858,6 @@ async function handlePublicDataRequest(deps: CitizenHealthDeps): Promise<Respons
       severity: row?.severity,
       status: row?.status,
       rawDate: row?.onset_date || row?.created_at,
-    });
-  }
-
-  for (const c of bundle.consultations || []) {
-    const disease = classifyConsultationDisease(c?.diagnosis, c?.symptoms);
-    if (!disease) continue;
-    const pid = Number(c?.patient_id || 0);
-    const barangay = patientBarangayMap.get(pid) || String(c?.barangay || '');
-    unifiedRows.push({
-      disease,
-      barangay,
-      severity: 'Moderate',
-      status: 'Confirmed',
-      rawDate: c?.date || c?.created_at,
     });
   }
 

@@ -1,4 +1,5 @@
 import { useTheme } from '@/src/context/ThemeContext';
+import { buildRequestTimeline } from '@/src/features/services/request-timeline';
 import { HealthTransaction, useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -132,6 +133,7 @@ function TrackRequestsContent({ onClose }: { onClose?: () => void }) {
           ) : visibleRequests.length ? (
             visibleRequests.map((request) => {
               const status = getStatusVisual(request.status, request.statusColor);
+              const timeline = buildRequestTimeline(request);
               return (
                 <TouchableOpacity
                   key={request.id}
@@ -160,7 +162,9 @@ function TrackRequestsContent({ onClose }: { onClose?: () => void }) {
                   <Text style={[styles.requestDetail, isDarkMode && { color: '#CBD5E1' }]}>{request.address}</Text>
                   <Text style={[styles.requestDetail, isDarkMode && { color: '#CBD5E1' }]}>{request.certificateDate}</Text>
                   <Text style={[styles.statusDetail, isDarkMode && { color: '#CBD5E1', borderTopColor: '#334155' }]}>
-                    {request.certificateHint || request.description}
+                    {timeline.rejectionReason
+                      ? `Reason: ${timeline.rejectionReason}`
+                      : timeline.nextStep}
                   </Text>
                 </TouchableOpacity>
               );

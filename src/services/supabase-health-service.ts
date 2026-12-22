@@ -27,6 +27,9 @@ export interface HealthRecordDTO {
   certificateDateLabel: string;
   certificateDate: string;
   createdAt?: string;
+  paid?: boolean;
+  rejectionReason?: string | null;
+  inspectionDate?: string | null;
 }
 
 export interface NewHealthRecordInput {

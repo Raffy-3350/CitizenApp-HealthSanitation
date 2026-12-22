@@ -1,6 +1,7 @@
 import { IconSymbol } from '@/src/components/ui/icon-symbol';
 import { useTheme } from '@/src/context/ThemeContext';
 import { HealthVerificationGateCard } from '@/src/features/health/components/HealthVerificationGateCard';
+import { buildRequestTimeline } from '@/src/features/services/request-timeline';
 import { useHealthRecordsState } from '@/src/services/health-records-store';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -33,6 +34,11 @@ export default function HealthTransactionDetailsRoute() {
   const record = useMemo(
     () => records.find((r) => r.id === params.id),
     [records, params.id],
+  );
+
+  const timeline = useMemo(
+    () => (record ? buildRequestTimeline(record) : null),
+    [record],
   );
 
   const workspaceTarget =
@@ -188,6 +194,67 @@ export default function HealthTransactionDetailsRoute() {
                 </Text>
               </View>
             </View>
+
+            {timeline ? (
+              <View style={[styles.timelineSection, dm && { borderTopColor: '#3A506B' }]}>
+                <Text style={[styles.timelineHeading, dm && { color: '#F8FAFC' }]}>
+                  Request Progress
+                </Text>
+                {timeline.steps.map((step, index) => {
+                  const dotColor =
+                    step.state === 'done'
+                      ? '#059669'
+                      : step.state === 'error'
+                        ? '#DC2626'
+                        : step.state === 'current'
+                          ? '#0284C7'
+                          : '#94A3B8';
+                  return (
+                    <View key={step.label} style={styles.timelineRow}>
+                      <View style={styles.timelineRail}>
+                        <View style={[styles.timelineDot, { backgroundColor: dotColor }]} />
+                        {index < timeline.steps.length - 1 ? (
+                          <View
+                            style={[
+                              styles.timelineLine,
+                              dm && { backgroundColor: '#334155' },
+                            ]}
+                          />
+                        ) : null}
+                      </View>
+                      <View style={styles.timelineCopy}>
+                        <Text
+                          style={[
+                            styles.timelineLabel,
+                            dm && { color: '#F8FAFC' },
+                            step.state === 'upcoming' && { color: '#94A3B8' },
+                          ]}
+                        >
+                          {step.label}
+                        </Text>
+                        <Text style={[styles.timelineDetail, dm && { color: '#94A3B8' }]}>
+                          {step.detail}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
+
+                {timeline.rejectionReason ? (
+                  <View style={styles.rejectionBox}>
+                    <Text style={styles.rejectionTitle}>Rejection Reason</Text>
+                    <Text style={styles.rejectionText}>{timeline.rejectionReason}</Text>
+                  </View>
+                ) : null}
+
+                <View style={[styles.nextStepBox, dm && { backgroundColor: '#0F172A', borderColor: '#3A506B' }]}>
+                  <Text style={[styles.nextStepTitle, dm && { color: '#38BDF8' }]}>Next Step</Text>
+                  <Text style={[styles.nextStepText, dm && { color: '#CBD5E1' }]}>
+                    {timeline.nextStep}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
           </View>
         )}
 
@@ -318,6 +385,93 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   detailStatus: { fontSize: 12, fontWeight: '800', textAlign: 'right', flex: 1 },
+  timelineSection: {
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  timelineHeading: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 12,
+  },
+  timelineRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  timelineRail: {
+    alignItems: 'center',
+    width: 14,
+  },
+  timelineDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginTop: 3,
+  },
+  timelineLine: {
+    width: 2,
+    height: 22,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 2,
+  },
+  timelineCopy: {
+    flex: 1,
+    paddingBottom: 10,
+  },
+  timelineLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  timelineDetail: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  rejectionBox: {
+    marginTop: 6,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  rejectionTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#B91C1C',
+    textTransform: 'uppercase',
+    marginBottom: 3,
+  },
+  rejectionText: {
+    fontSize: 12,
+    color: '#991B1B',
+    lineHeight: 17,
+  },
+  nextStepBox: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+  },
+  nextStepTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#0369A1',
+    textTransform: 'uppercase',
+    marginBottom: 3,
+  },
+  nextStepText: {
+    fontSize: 12,
+    color: '#0C4A6E',
+    lineHeight: 17,
+  },
   workspaceBtn: {
     flexDirection: 'row',
     alignItems: 'center',
