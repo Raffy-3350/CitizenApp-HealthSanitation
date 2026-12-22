@@ -50,7 +50,9 @@ function createSupabaseRestRepo(
 
   async function encryptPii(plaintext: string | null | undefined): Promise<string | null> {
     if (!plaintext) return null;
-    if (!dbEncryptionKey) return plaintext;
+    if (!dbEncryptionKey) {
+      throw new Error('DB_ENCRYPTION_KEY is required; refusing to write plaintext PII.');
+    }
     const res = await fetch(`${restBase}/rpc/pgp_encrypt_val`, {
       method: 'POST',
       headers: baseHeaders,
@@ -185,7 +187,7 @@ function createSupabaseRestRepo(
     },
 
     async listPublicData() {
-      const [employees, surveillanceCases, announcements, barangays, consultations, patientBarangays] =
+      const [employees, surveillanceCases, announcements, barangays] =
         await Promise.all([
           selectRows(
             'employees',
@@ -203,22 +205,12 @@ function createSupabaseRestRepo(
             'barangays',
             'select=barangay_no,name,lat,lng,landmark,district,region&limit=250'
           ).catch(() => []),
-          selectRows(
-            'consultations',
-            'select=diagnosis,symptoms,date,patient_id,created_at&order=date.desc&limit=300'
-          ).catch(() => []),
-          selectRows(
-            'patients',
-            'select=id,barangay&limit=1000'
-          ).catch(() => []),
         ]);
       return {
         employees,
         surveillanceCases,
         announcements,
         barangays,
-        consultations,
-        patientBarangays,
       };
     },
 
@@ -275,12 +267,26 @@ function createSupabaseRestRepo(
 Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-  const dbEncryptionKey = Deno.env.get('DB_ENCRYPTION_KEY') || undefined;
+  const dbEncryptionKey = Deno.env.get('DB_ENCRYPTION_KEY') || '';
+  const signingSecret = Deno.env.get('CITIZEN_HEALTH_SIGNING_SECRET') || '';
+
+  if (!supabaseUrl || !serviceRoleKey || !dbEncryptionKey || !signingSecret) {
+    return new Response(JSON.stringify({
+      status: 'error',
+      code: 'NOT_CONFIGURED',
+      message: 'Health integration secrets are not configured.',
+    }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json', ...({
+        'Access-Control-Allow-Origin': '*',
+      }) },
+    });
+  }
+
   const civentralApiBaseUrl =
     Deno.env.get('CIVENTRAL_API_BASE_URL') || 'https://civentral.tech/api/citizen';
   const civentralCitizenApiUrl =
     Deno.env.get('CIVENTRAL_CITIZEN_API_URL') || 'https://api-citizen.civentral.tech/api/citizen';
-  const signingSecret = Deno.env.get('CITIZEN_HEALTH_SIGNING_SECRET') || serviceRoleKey;
 
   const repo = createSupabaseRestRepo(supabaseUrl, serviceRoleKey, dbEncryptionKey);
   return handleCitizenHealthRequest(req, {
