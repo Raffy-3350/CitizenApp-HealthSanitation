@@ -1,4 +1,4 @@
-import { API_BASE_URL, AuthService } from './auth-service';
+import { AuthService } from './auth-service';
 
 const LOCAL_DEV_HOST_REGEX = /^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i;
 
@@ -30,7 +30,7 @@ export function resolveCitizenApiBaseUrl(): string {
     return enforceHttpsUrl(configuredCoreUrl).replace(/\/+$/, '');
   }
 
-  return enforceHttpsUrl(API_BASE_URL || 'https://civentral.tech/api/citizen').replace(/\/+$/, '');
+  return enforceHttpsUrl('https://api-citizen.civentral.tech/api/citizen').replace(/\/+$/, '');
 }
 
 export const CITIZEN_API_BASE_URL = resolveCitizenApiBaseUrl();
